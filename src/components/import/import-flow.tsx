@@ -154,7 +154,7 @@ export function Review({ initial, onCancel }: { initial: ImportResult; onCancel:
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-olive">Review before activating</p>
         <Input className="mt-1 h-12 font-display text-xl font-semibold md:text-2xl" value={plan.name} onChange={(e) => setPlan({ ...plan, name: e.target.value })} aria-label="Plan name" />
         <p className="mt-1 text-xs text-muted">
-          Read by {initial.extractor === "openai" ? "AI (OpenAI)" : initial.extractor === "manual" ? "you" : initial.extractor === "generator" ? "the plan generator (USDA reference values)" : initial.extractor === "openai-generator" ? "AI, re-checked against USDA reference values" : "our table reader"} · {validation.imported_line_count} values from your document · {validation.estimated_line_count} estimated or entered
+          Read by {initial.extractor === "claude" || initial.extractor === "openai" ? "AI (Claude)" : initial.extractor === "manual" ? "you" : initial.extractor === "generator" ? "the plan generator (USDA reference values)" : initial.extractor === "claude-generator" || initial.extractor === "openai-generator" ? "AI, re-checked against USDA reference values" : "our table reader"} · {validation.imported_line_count} values from your document · {validation.estimated_line_count} estimated or entered
         </p>
       </div>
 

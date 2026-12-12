@@ -1,12 +1,9 @@
 import "server-only";
-import type OpenAI from "openai";
+import type Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { zodTextFormat } from "openai/helpers/zod";
-import { env } from "../env";
 import type { MenuItem } from "../places/recommend";
-import { openai } from "./openai";
-
-type Client = Pick<OpenAI, "responses">;
+import { baseRequest, checkStop, claude, parseStructured, type Client } from "./claude";
 
 const menuItem = z.object({
   name: z.string().describe("exactly as written on the menu"),
@@ -45,15 +42,13 @@ function host(u: string): string | null {
   }
 }
 
-/** URLs the model actually cited from search results. */
-function citedHosts(res: OpenAI.Responses.Response): Set<string> {
+/** Hosts of the pages web search actually returned, and of any pages cited in text. */
+function sourceHosts(content: Anthropic.Beta.BetaContentBlock[]): Set<string> {
   const hosts = new Set<string>();
-  for (const o of res.output) {
-    if (o.type !== "message") continue;
-    for (const c of o.content) {
-      if (c.type !== "output_text") continue;
-      for (const a of c.annotations ?? []) if (a.type === "url_citation") { const h = host(a.url); if (h) hosts.add(h); }
-    }
+  const add = (u: string) => { const h = host(u); if (h) hosts.add(h); };
+  for (const b of content) {
+    if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) add(r.url);
+    if (b.type === "text") for (const c of b.citations ?? []) if (c.type === "web_search_result_location") add(c.url);
   }
   return hosts;
 }
@@ -81,17 +76,34 @@ function toMenuItem(i: z.infer<typeof menuItem>, sourceUrl: string | null): Menu
  * An item is kept only if its source page is on a site the model cited or the business's own
  * website, so nothing unsourced reaches the user.
  */
-export async function lookupMenuWithAI(place: { name: string; address: string | null; website: string | null }, client: Client = openai()): Promise<{ items: MenuItem[]; dropped: number }> {
-  const res = await client.responses.parse({
-    model: env.openaiModel,
-    instructions: LOOKUP,
-    tools: [{ type: "web_search" }],
-    input: [{ role: "user", content: `Business: ${place.name}\nAddress: ${place.address ?? "unknown"}\nWebsite: ${place.website ?? "unknown"}` }],
-    text: { format: zodTextFormat(menuResult, "menu") },
-  });
-  const parsed = res.output_parsed;
+export async function lookupMenuWithAI(place: { name: string; address: string | null; website: string | null }, client?: Client): Promise<{ items: MenuItem[]; dropped: number }> {
+  const c = client ?? claude();
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: "user", content: `Business: ${place.name}\nAddress: ${place.address ?? "unknown"}\nWebsite: ${place.website ?? "unknown"}` },
+  ];
+  const seen: Anthropic.Beta.BetaContentBlock[] = [];
+  let parsed: z.infer<typeof menuResult> | null = null;
+  // A server-side search can pause a long turn; resend to let it continue (a few times at most).
+  for (let round = 0; round < 3; round++) {
+    const res = await c.beta.messages.parse({
+      ...baseRequest(),
+      max_tokens: 16000,
+      system: LOOKUP,
+      messages,
+      tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 5 }],
+      output_config: { format: betaZodOutputFormat(menuResult), effort: "low" },
+    });
+    seen.push(...res.content);
+    if (res.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: res.content });
+      continue;
+    }
+    checkStop(res);
+    parsed = res.parsed_output ?? null;
+    break;
+  }
   if (!parsed?.found_menu) return { items: [], dropped: 0 };
-  const allowed = citedHosts(res as unknown as OpenAI.Responses.Response);
+  const allowed = sourceHosts(seen);
   const own = place.website ? host(place.website) : null;
   if (own) allowed.add(own);
   let dropped = 0;
@@ -108,15 +120,9 @@ export async function lookupMenuWithAI(place: { name: string; address: string | 
 }
 
 /** Estimate nutrition for items the user pasted from a real menu. */
-export async function estimateMenuWithAI(items: { name: string; description: string | null; price_text: string | null }[], client: Client = openai()): Promise<MenuItem[]> {
+export async function estimateMenuWithAI(items: { name: string; description: string | null; price_text: string | null }[], client?: Client): Promise<MenuItem[]> {
   const text = items.map((i) => `- ${i.name}${i.description ? ` — ${i.description}` : ""}${i.price_text ? ` (${i.price_text})` : ""}`).join("\n");
-  const res = await client.responses.parse({
-    model: env.openaiModel,
-    instructions: ESTIMATE,
-    input: [{ role: "user", content: text.slice(0, 6000) }],
-    text: { format: zodTextFormat(menuResult, "menu") },
-  });
-  const parsed = res.output_parsed;
+  const parsed = await parseStructured({ system: ESTIMATE, content: text.slice(0, 6000), schema: menuResult, maxTokens: 12000, effort: "low" }, client ?? claude());
   if (!parsed) throw new Error("No estimate returned");
   // Keep only items that were actually pasted (by name), with the pasted price.
   const byName = new Map(items.map((i) => [i.name.toLowerCase(), i]));

@@ -6,8 +6,9 @@ export const env = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
   supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
-  openaiApiKey: process.env.OPENAI_API_KEY ?? "",
-  openaiModel: process.env.OPENAI_MODEL || "gpt-5.5",
+  /** Claude API (Anthropic). Everything AI-powered is optional and has a non-AI fallback. */
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY ?? "",
+  anthropicModel: process.env.ANTHROPIC_MODEL || "claude-opus-5-5",
   usdaApiKey: process.env.USDA_FDC_API_KEY ?? "",
   googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY ?? "",
   /** Web Push (VAPID). Generate with `npx web-push generate-vapid-keys`. */
@@ -30,7 +31,7 @@ export function assertDevAuthAllowed() {
 }
 
 export const features = {
-  ai: () => Boolean(env.openaiApiKey),
+  ai: () => Boolean(env.anthropicApiKey),
   storage: () => Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),
   usda: () => Boolean(env.usdaApiKey),
   push: () => Boolean(env.vapidPublicKey && env.vapidPrivateKey),

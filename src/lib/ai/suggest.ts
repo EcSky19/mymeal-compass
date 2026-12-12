@@ -1,8 +1,5 @@
 import "server-only";
-import type OpenAI from "openai";
 import { z } from "zod";
-import { zodTextFormat } from "openai/helpers/zod";
-import { env } from "../env";
 import { gramsFor, matchReference, nutrientsForGrams } from "../foods/reference";
 import type { ExtractedPlan } from "../import/schema";
 import { allergenPrompt } from "../nutrition/allergens";
@@ -10,9 +7,7 @@ import { categorizeIngredient } from "../nutrition/categorize";
 import type { IngredientLine, MealSlot } from "../nutrition/types";
 import type { Context } from "../suggest/meal-bank";
 import type { Budget, Candidate } from "../suggest/replacements";
-import { openai } from "./openai";
-
-type Client = Pick<OpenAI, "responses">;
+import { claude, parseStructured, type Client } from "./claude";
 
 const aiIngredient = z.object({
   name: z.string(),
@@ -68,7 +63,7 @@ const CONTEXT_TEXT: Record<Context, string> = {
 
 export async function aiReplacementIdeas(
   input: { slot: MealSlot; context: Context; budget: Budget; original: string; note?: string | null; cuisines: string[]; liked: string[]; allergens: string[]; excluded: string[]; policyNotes: string[] },
-  client: Client = openai(),
+  client?: Client,
 ): Promise<Candidate[]> {
   const prompt = [
     `Suggest 4 different ${input.slot} options to replace "${input.original}", eaten ${CONTEXT_TEXT[input.context]}.`,
@@ -80,13 +75,7 @@ export async function aiReplacementIdeas(
     ...input.policyNotes,
     "List ingredients with realistic portions and gram weights.",
   ].filter(Boolean).join("\n");
-  const res = await client.responses.parse({
-    model: env.openaiModel,
-    instructions: `You suggest practical meal replacements for a nutrition app.\n${SAFETY}`,
-    input: prompt,
-    text: { format: zodTextFormat(ideasSchema, "replacement_ideas") },
-  });
-  const parsed = res.output_parsed;
+  const parsed = await parseStructured({ system: `You suggest practical meal replacements for a nutrition app.\n${SAFETY}`, content: prompt, schema: ideasSchema, maxTokens: 12000, effort: "low" }, client ?? claude());
   return (parsed?.ideas ?? []).slice(0, 6).map((idea, i) => ({
     id: `ai:${i}`,
     source: "ai" as const,
@@ -114,7 +103,7 @@ const planSchema = z.object({
 /** AI-written week. Values are re-totalled in code; the caller guards allergens afterwards. */
 export async function aiGeneratePlan(
   input: { calories: number; protein_min: number; protein_max: number; style: string; diet: string; cuisines: string[]; liked: string[]; allergens: string[]; excluded: string[]; methods: string[]; policyNotes: string[] },
-  client: Client = openai(),
+  client?: Client,
 ): Promise<ExtractedPlan> {
   const prompt = [
     `Write a 7-day meal plan (breakfast, lunch, snack, dinner every day) for about ${input.calories} kcal and ${input.protein_min}–${input.protein_max} g protein a day.`,
@@ -126,13 +115,7 @@ export async function aiGeneratePlan(
     ...input.policyNotes,
     "Use common, affordable ingredients. Repeat a few meals across the week to keep shopping simple. Give each ingredient a realistic portion and gram weight.",
   ].filter(Boolean).join("\n");
-  const res = await client.responses.parse({
-    model: env.openaiModel,
-    instructions: `You are a registered-dietitian-style meal planner for a nutrition app.\n${SAFETY}`,
-    input: prompt,
-    text: { format: zodTextFormat(planSchema, "meal_plan") },
-  });
-  const p = res.output_parsed;
+  const p = await parseStructured({ system: `You are a registered-dietitian-style meal planner for a nutrition app.\n${SAFETY}`, content: prompt, schema: planSchema, maxTokens: 32000, effort: "medium" }, client ?? claude());
   if (!p || p.meals.length === 0) throw new Error("The AI didn't return a plan");
   return {
     name: p.name || "My generated plan",

@@ -1,11 +1,10 @@
 import "server-only";
-import type OpenAI from "openai";
 import type { Tx } from "../db/client";
 import { withUser } from "../db/client";
 import { env, features } from "../env";
 import { HttpError } from "../api";
 import { addDays, localToday, weekStart } from "../dates";
-import { openai } from "../ai/openai";
+import { claude, textReply, type Client } from "../ai/claude";
 import {
   activitySeries, bucketSize, nutritionSeries, rangeStart, rollingWeights, summarize, weeklyWeightChanges, weightSummary,
   type ActivityPoint, type BodyPoint, type DayStats, type Range, type WeightPoint,
@@ -157,8 +156,6 @@ export async function listProgressPhotos(userId: string) {
 // Weekly reports
 // ---------------------------------------------------------------------------
 
-type Client = Pick<OpenAI, "responses">;
-
 const REPORT_AI = `You write a short weekly check-in for a meal-planning app, from the numbers and notes given.
 - 3–5 sentences, warm, specific and practical. Plain text, no headings or lists.
 - Mention one thing that went well and one practical idea for next week, using only the facts given.
@@ -166,7 +163,7 @@ const REPORT_AI = `You write a short weekly check-in for a meal-planning app, fr
 - Never suggest skipping meals, fasting, extreme restriction, or exercise to make up for food.
 - Don't give medical advice or change targets.`;
 
-export async function reportNarrativeAI(content: ReportContent, rules: string[], fmt: (kg: number) => string, client: Client = openai()): Promise<string> {
+export async function reportNarrativeAI(content: ReportContent, rules: string[], fmt: (kg: number) => string, client?: Client): Promise<string> {
   const m = content.metrics;
   const facts = {
     days_logged: m.days_logged, avg_kcal: m.avg_kcal, target_kcal: m.target_kcal, avg_protein_g: m.avg_protein_g, protein_min_g: m.protein_min_g,
@@ -174,12 +171,7 @@ export async function reportNarrativeAI(content: ReportContent, rules: string[],
     weight_change: m.weight_change_kg == null ? null : fmt(m.weight_change_kg), top_foods: m.top_foods.map((f) => f.name),
     went_well: content.went_well, opportunities: content.opportunities, next_week: content.next_week,
   };
-  const res = await client.responses.create({
-    model: env.openaiModel,
-    instructions: `${REPORT_AI}\n${rules.map((r) => `- ${r}`).join("\n")}`,
-    input: JSON.stringify(facts),
-  });
-  const text = res.output_text?.trim();
+  const text = await textReply({ system: `${REPORT_AI}\n${rules.map((r) => `- ${r}`).join("\n")}`, content: JSON.stringify(facts), maxTokens: 4000, effort: "low" }, client ?? claude());
   if (!text) throw new Error("Empty narrative");
   return text.slice(0, 1500);
 }
@@ -215,7 +207,7 @@ export async function generateWeeklyReport(userId: string, week: string, opts: {
   if ((opts.useAI ?? true) && features.ai() && metrics.days_logged > 0) {
     try {
       narrative = await reportNarrativeAI(content, data.policy.ai_rules, fmt);
-      by = "openai";
+      by = "claude";
     } catch (e) {
       console.error(e);
     }

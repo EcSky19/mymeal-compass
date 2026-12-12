@@ -1,11 +1,16 @@
 import "server-only";
-import type OpenAI from "openai";
+import type Anthropic from "@anthropic-ai/sdk";
 import { env } from "../env";
-import { openai } from "../ai/openai";
+import { baseRequest, claude, type Client } from "../ai/claude";
 import { kcalText } from "./text";
 import { daySnapshot, runTool, TOOL_DEFS, weekSnapshot, type PendingAction, type ToolContext } from "./tools";
 
-type Client = Pick<OpenAI, "responses">;
+/** The tool definitions in the Claude API's shape. Arguments are checked again in runTool. */
+const TOOLS: Anthropic.Beta.BetaTool[] = TOOL_DEFS.map((t) => ({
+  name: t.name,
+  description: t.description,
+  input_schema: t.parameters as unknown as Anthropic.Beta.BetaTool.InputSchema,
+}));
 
 export interface AssistantReply {
   text: string;
@@ -38,43 +43,53 @@ export async function runAssistantAI(
   ctx: ToolContext,
   history: { role: "user" | "assistant"; content: string }[],
   message: string,
-  client: Client = openai(),
+  client?: Client,
   maxRounds = 6,
 ): Promise<AssistantReply> {
-  const input: OpenAI.Responses.ResponseInputItem[] = [
-    ...history.slice(-12).map((m) => ({ role: m.role, content: m.content }) as OpenAI.Responses.ResponseInputItem),
-    { role: "user", content: `${message}\n\n(Today is ${ctx.today}.)` },
-  ];
+  const c = client ?? claude();
+  const messages: Anthropic.Beta.BetaMessageParam[] = [];
+  for (const m of history.slice(-12)) {
+    // The API needs a user turn first; consecutive same-role turns are merged by the API.
+    if (!messages.length && m.role === "assistant") continue;
+    messages.push({ role: m.role, content: m.content });
+  }
+  messages.push({ role: "user", content: `${message}\n\n(Today is ${ctx.today}.)` });
   const calls: AssistantReply["tool_calls"] = [];
   for (let round = 0; round < maxRounds; round++) {
-    const res = await client.responses.create({
-      model: env.openaiModel,
-      instructions: SYSTEM,
-      input,
-      tools: TOOL_DEFS as unknown as OpenAI.Responses.Tool[],
-      parallel_tool_calls: false,
+    const res = await c.beta.messages.create({
+      ...baseRequest(),
+      max_tokens: 8000,
+      system: SYSTEM,
+      messages,
+      tools: TOOLS,
+      tool_choice: { type: "auto", disable_parallel_tool_use: true },
+      output_config: { effort: "medium" },
     });
-    const fnCalls = res.output.filter((o): o is OpenAI.Responses.ResponseFunctionToolCall => o.type === "function_call");
-    if (fnCalls.length === 0) {
-      return { text: res.output_text?.trim() || "Sorry, I couldn't come up with an answer. Try rephrasing?", pending: ctx.pending, tool_calls: calls, method: "ai" };
+    if (res.stop_reason === "refusal") {
+      return { text: "I can't help with that one. For medical questions, a doctor or registered dietitian is the best person to ask.", pending: ctx.pending, tool_calls: calls, method: "ai" };
     }
-    input.push(...(res.output as OpenAI.Responses.ResponseInputItem[]));
-    for (const call of fnCalls) {
-      let args: Record<string, unknown> = {};
-      try {
-        args = JSON.parse(call.arguments || "{}");
-      } catch {
-        /* keep {} */
-      }
+    const toolUses = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    if (toolUses.length === 0) {
+      const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+      return { text: text || "Sorry, I couldn't come up with an answer. Try rephrasing?", pending: ctx.pending, tool_calls: calls, method: "ai" };
+    }
+    // Send the whole assistant turn back unchanged (thinking blocks included).
+    messages.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const call of toolUses) {
+      const args = call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
       calls.push({ name: call.name, args });
       let output: unknown;
+      let isError = false;
       try {
         output = await runTool(ctx, call.name, args);
       } catch (e) {
         output = { error: e instanceof Error ? e.message : "Tool failed" };
+        isError = true;
       }
-      input.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(output).slice(0, 20_000) });
+      results.push({ type: "tool_result", tool_use_id: call.id, content: JSON.stringify(output).slice(0, 20_000), ...(isError ? { is_error: true } : {}) });
     }
+    messages.push({ role: "user", content: results });
   }
   return { text: "I looked into that but ran out of steps. Could you ask in a simpler way?", pending: ctx.pending, tool_calls: calls, method: "ai" };
 }
@@ -169,6 +184,6 @@ export async function runAssistantRules(ctx: ToolContext, message: string): Prom
 
   return reply(
     "I can help with your day and your plan. Try:\n• “How many calories do I have left?”\n• “I had two slices of pepperoni pizza for lunch”\n• “What should I eat for dinner instead? I'm at a restaurant”\n• “I went over at lunch, adjust my day”\n• “How did I do this week?”" +
-      (env.openaiApiKey ? "" : "\n\n(Full conversational answers need an OpenAI key on the server; these quick answers use your data directly.)"),
+      (env.anthropicApiKey ? "" : "\n\n(Full conversational answers need a Claude API key on the server; these quick answers use your data directly.)"),
   );
 }

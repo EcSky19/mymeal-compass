@@ -79,7 +79,7 @@ function ReportCard({ r, busy, onRefresh }: { r: Report; busy: boolean; onRefres
           <h2 className="font-display text-xl font-semibold">{formatShortDate(m.week_start)} – {formatShortDate(m.week_end)}</h2>
           <div className="mt-1 flex gap-1.5">
             {!r.metrics.complete && <Badge variant="sea">Week in progress</Badge>}
-            <Badge variant="outline">{r.generated_by === "openai" ? "Summary by AI from your numbers" : "Summary from your numbers"}</Badge>
+            <Badge variant="outline">{r.generated_by === "claude" || r.generated_by === "openai" ? "Summary by AI from your numbers" : "Summary from your numbers"}</Badge>
           </div>
         </div>
         <Button size="sm" variant="ghost" loading={busy} onClick={onRefresh}><RefreshCw /> Refresh</Button>

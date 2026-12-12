@@ -1,12 +1,9 @@
 import "server-only";
-import type OpenAI from "openai";
 import { z } from "zod";
-import { zodTextFormat } from "openai/helpers/zod";
-import { env } from "../env";
 import { gramsFor, matchReference, nutrientsForGrams } from "../foods/reference";
 import { categorizeIngredient } from "../nutrition/categorize";
 import { summarizeItems, type ParsedFood, type ParsedFoodItem } from "../logging/parse";
-import { openai } from "./openai";
+import { claude, imageBlock, parseStructured, type Client, type UserContent } from "./claude";
 
 const aiItem = z.object({
   name: z.string(),
@@ -35,23 +32,20 @@ const INSTRUCTIONS = `You estimate the nutrition of food a person says (or shows
 - Ask a clarifying question only when it would change calories by more than about 25%.
 - Do not total the items; code does that.`;
 
-type Client = Pick<OpenAI, "responses">;
 
 /**
  * AI estimate for a free-text description or a food photo. Items that match a reference
  * food are re-calculated from reference values per gram, so the AI only supplies weights.
  */
-export async function parseFoodWithAI(input: { text?: string | null; imageDataUrl?: string | null }, client: Client = openai()): Promise<ParsedFood> {
-  const content: OpenAI.Responses.ResponseInputContent[] = [];
-  if (input.text) content.push({ type: "input_text", text: input.text.slice(0, 2000) });
-  if (input.imageDataUrl) content.push({ type: "input_image", image_url: input.imageDataUrl, detail: "auto" });
-  const res = await client.responses.parse({
-    model: env.openaiModel,
-    instructions: INSTRUCTIONS,
-    input: [{ role: "user", content }],
-    text: { format: zodTextFormat(aiResult, "food_estimate") },
-  });
-  const parsed = res.output_parsed;
+export async function parseFoodWithAI(input: { text?: string | null; imageDataUrl?: string | null }, client?: Client): Promise<ParsedFood> {
+  const content: Exclude<UserContent, string> = [];
+  if (input.imageDataUrl) {
+    const img = imageBlock(input.imageDataUrl);
+    if (!img) throw new Error("Unsupported image type. Use JPEG, PNG, GIF or WebP.");
+    content.push(img);
+  }
+  content.push({ type: "text", text: input.text?.slice(0, 2000) || "Estimate the food in this photo." });
+  const parsed = await parseStructured({ system: INSTRUCTIONS, content, schema: aiResult, maxTokens: 8000, effort: "low" }, client ?? claude());
   if (!parsed || parsed.items.length === 0) throw new Error("The AI couldn't identify any food");
   return summarizeItems(parsed.items.slice(0, 20).map(normalizeAiItem), "ai", parsed.clarifying_question);
 }

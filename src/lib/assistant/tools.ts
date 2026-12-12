@@ -41,7 +41,7 @@ type Json = Record<string, unknown>;
 const nullableString = { type: ["string", "null"] } as const;
 const dateParam = { type: ["string", "null"], description: "YYYY-MM-DD; null for today" } as const;
 
-/** OpenAI function tools (strict JSON schema: every property required, nullable for optional). */
+/** Assistant tools (JSON schema: every property required, nullable for optional). */
 export const TOOL_DEFS = [
   {
     type: "function" as const,

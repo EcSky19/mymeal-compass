@@ -26,7 +26,7 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 10. [Environment variables](#environment-variables)
 11. [Database and migrations](#database-and-migrations)
 12. [Supabase setup](#supabase-setup)
-13. [API configuration](#api-configuration-openai-usda-google)
+13. [API configuration](#api-configuration-claude-usda-google)
 14. [Self-hosting on your own server](#self-hosting-on-your-own-server) · [Deploying to Vercel](#deploying-to-vercel)
 15. [Installing on a phone](#installing-on-a-phone-pwa)
 16. [API reference](#api-reference)
@@ -86,14 +86,14 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 ### Plan generator and plan library ✅
 - **Create a plan for me:** pick a style (Mediterranean week, High-protein everyday, Pescatarian, Vegetarian, Plant-based, Quick and simple) and get 7 days × 4 meals sized to your calorie and protein targets.
 - The **standard generator** builds meals only from a built-in bank of recipes made of USDA reference foods, so every number is computed by code. It respects allergies, "never suggest" ingredients and the diet, avoids repeating a meal on consecutive days, and reports any slot it couldn't fill.
-- With OpenAI configured, an **AI mode** writes more varied recipes. Its meals are re-checked for allergens (any hit is swapped for a bank meal) and validated like an import.
+- With Claude configured, an **AI mode** writes more varied recipes. Its meals are re-checked for allergens (any hit is swapped for a bank meal) and validated like an import.
 - **Shuffle** gives a different week. Either way, the plan lands on the same review screen as an import, so you can edit it before approving.
 
 ### Meal plan import ✅
 - Upload **PDF, Word (.docx), Excel (.xlsx), text/CSV, or an image**, paste text, or enter a plan by hand.
 - Extracts days, meal slots, dish names, ingredients, quantities, units, calories, protein, carbs, fat, preparation notes and printed totals.
 - A deterministic table reader handles common layouts with no AI at all. It reads the bundled sample plan exactly: all 28 meals, every printed daily total matched.
-- When the layout isn't recognised (or for images), OpenAI structured outputs extract the plan if an API key is configured.
+- When the layout isn't recognised (or for images and scanned PDFs), Claude reads the document with structured outputs if an API key is configured.
 - **Review before activating:** every meal and day total is recomputed by code and compared with the document. Mismatches are flagged. Values from the document are labelled *Imported*; anything else is labelled as an estimate or as entered by you.
 - Edit anything on the review screen (names, slots, days, times, ingredients, values), add or remove meals, then approve, optionally making it your active plan.
 - Save multiple plans. Duplicate, rename, edit, activate or archive them at any time.
@@ -135,7 +135,7 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 - **Charts** for a week, month, 3 months, 6 months or a year: weight with its 7-day rolling average and goal line, weekly change, calories eaten vs planned vs target, protein against your target range, plan adherence and unplanned entries, plus steps, exercise, water and sleep. Long ranges are grouped by week.
 - Averages count **only the days you logged**: an unlogged day is unknown, not a zero-calorie day, and doesn't lower your adherence.
 - **Daily check-in:** steps, exercise, water, sleep, waist and body fat, for any past day. **Progress photos** go to private storage and are shown with short-lived signed links.
-- **Weekly reports:** numbers computed by code (averages, days near target, protein days, adherence, weight trend, most-eaten foods), then kind, practical notes on what went well, what to look at, and ideas for next week. With OpenAI configured a short narrative is written from those numbers only; without it, a rule-based summary is used. Reports never suggest skipping meals or exercising food off, and they never change your targets.
+- **Weekly reports:** numbers computed by code (averages, days near target, protein days, adherence, weight trend, most-eaten foods), then kind, practical notes on what went well, what to look at, and ideas for next week. With Claude configured a short narrative is written from those numbers only; without it, a rule-based summary is used. Reports never suggest skipping meals or exercising food off, and they never change your targets.
 
 ### Reminders ✅
 - Optional push notifications for each meal (at the time or 15/30 minutes before), an evening logging check-in, weigh-ins on the days you choose, a weekly grocery nudge, the weekly report and a prep-for-tomorrow heads-up, with quiet hours.
@@ -144,7 +144,7 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 
 ### Barcodes, photos and Apple Health ✅
 - **Barcode scanning** in **Log unplanned meal → Barcode**: uses the camera (the browser's built-in detector, or a fallback reader on Safari and Firefox), or type the number. The product comes from Open Food Facts; pick servings or grams and log it.
-- **Food photos:** **Describe it → photo** estimates the items in a picture with AI, shows confidence, and lets you edit before saving (needs `OPENAI_API_KEY`).
+- **Food photos:** **Describe it → photo** estimates the items in a picture with AI, shows confidence, and lets you edit before saving (needs `ANTHROPIC_API_KEY`).
 - **Apple Health:** web apps can't read HealthKit directly, so **Settings → Apple Health** creates a personal sync token for an Apple Shortcut that sends the samples you choose (weight, body fat, waist, steps, exercise minutes, water, sleep). See [docs/APPLE_HEALTH.md](docs/APPLE_HEALTH.md). On other devices, use the daily check-in.
 
 ### Grocery list ✅
@@ -155,7 +155,7 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 ### Nutrition assistant ✅
 - A chat that answers from **your own data** through tools: today's meals and totals, the week, your preferences, food estimates, replacement suggestions and adjustments.
 - It can **propose** a change (log food, replace a meal, adjust the day, skip or restore a meal), but nothing happens until you tap **Confirm**. Each proposal can be applied once.
-- With OpenAI configured it uses tool calling; without it, a built-in rule-based assistant handles the common requests ("I had 2 eggs and toast", "what can I have for dinner at a restaurant?", "I went over, adjust my day", "how's my week?").
+- With Claude configured it uses tool use; without it, a built-in rule-based assistant handles the common requests ("I had 2 eggs and toast", "what can I have for dinner at a restaurant?", "I went over, adjust my day", "how's my week?").
 - It is not medical advice, and it never suggests skipping meals, extreme restriction or compensatory exercise.
 
 ### Food lookups ✅
@@ -252,7 +252,7 @@ If a source doesn't give carbohydrates or fat, they are stored as `null` (not ze
 | Database | PostgreSQL on Supabase, accessed with `postgres` (postgres.js) |
 | Auth | Supabase Auth with `@supabase/ssr` cookies |
 | Files | Supabase Storage (private buckets) |
-| AI | OpenAI Responses API with structured outputs (`openai` SDK, `zodTextFormat`) |
+| AI | Claude API (`@anthropic-ai/sdk`) with structured outputs (`betaZodOutputFormat`), vision, PDF input, tool use and web search |
 | Documents | `unpdf` (PDF), `mammoth` (DOCX), `exceljs` (XLSX) |
 | Charts | Recharts |
 | Reminders | Web Push (`web-push`, VAPID) and the service worker |
@@ -367,7 +367,7 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── notify/                reminder preferences and scheduling + tests
 │   │   ├── health/                Apple Health sample parsing and units + tests
 │   │   ├── import/                schema, heuristic parser, text extraction + tests
-│   │   ├── ai/                    OpenAI client, plan extraction, food estimates, ideas, plan writing
+│   │   ├── ai/                    Claude client, plan extraction, food estimates, ideas, plan writing
 │   │   ├── services/              database services
 │   │   ├── db/client.ts           postgres.js + withUser()
 │   │   ├── auth/, supabase/       session helpers
@@ -435,8 +435,8 @@ Copy [`.env.example`](.env.example) to `.env.local` (local) or add these in your
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Production | Yes | Supabase anon (publishable) key, used only for the sign-in cookie flow. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Production | **No** | Uploads to private Storage and account deletion. Keep secret. |
 | `AUTH_MODE` | No | No | `dev` for local email-only sign-in. Leave unset in production. |
-| `OPENAI_API_KEY` | No | No | Enables AI plan extraction and image uploads, AI food estimates and photos, AI replacement ideas, AI plan writing and the tool-calling assistant. Everything has a non-AI fallback. |
-| `OPENAI_MODEL` | No | No | OpenAI model. Default `gpt-5.5`. |
+| `ANTHROPIC_API_KEY` | No | No | Enables AI plan extraction from images and PDFs, AI food estimates and photos, AI replacement ideas, AI plan writing and the tool-calling assistant. Everything has a non-AI fallback. |
+| `ANTHROPIC_MODEL` | No | No | Claude model. Default `claude-opus-5-5`; `claude-sonnet-5-5` is cheaper. |
 | `USDA_FDC_API_KEY` | No | No | USDA FoodData Central search. Without it, the built-in reference table and Open Food Facts are used. |
 | `GOOGLE_MAPS_API_KEY` | For Explore | No | Google Places API (New) for Find Food Near Me. Without it, Explore explains that it isn't set up. |
 | `PLACES_DEMO` | No | No | `1` shows clearly labelled sample places in local development (only with `AUTH_MODE=dev`, never in production). |
@@ -492,13 +492,14 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 
 ---
 
-## API configuration (OpenAI, USDA, Google)
+## API configuration (Claude, USDA, Google)
 
-### OpenAI (optional)
-- Create a key at platform.openai.com and set `OPENAI_API_KEY`. Optionally set `OPENAI_MODEL`.
-- Used for plan extraction, food estimates from text or photos ([`src/lib/ai/parse-food.ts`](src/lib/ai/parse-food.ts)), replacement ideas and plan writing ([`src/lib/ai/suggest.ts`](src/lib/ai/suggest.ts)), and the assistant ([`src/lib/assistant/run.ts`](src/lib/assistant/run.ts)) with strict function tools. AI items that match a reference food are re-calculated from reference values; AI totals are never trusted.
+### Claude (optional)
+- Create a key at console.anthropic.com (**API Keys**, after adding billing) and set `ANTHROPIC_API_KEY`. Optionally set `ANTHROPIC_MODEL` (default `claude-opus-5-5`).
+- Requests use server-side refusal fallback, so a request the main model declines is retried once on a fallback model chosen by Anthropic.
+- Used for plan extraction, food estimates from text or photos ([`src/lib/ai/parse-food.ts`](src/lib/ai/parse-food.ts)), replacement ideas and plan writing ([`src/lib/ai/suggest.ts`](src/lib/ai/suggest.ts)), and the assistant ([`src/lib/assistant/run.ts`](src/lib/assistant/run.ts)) with tool use. AI items that match a reference food are re-calculated from reference values; AI totals are never trusted.
 - What is sent: the food description or photo, your targets, cuisines, liked foods, "never suggest" list, allergies and neutral safety rules. Your health screening, weight history and account details are not sent.
-- Used by [`src/lib/ai/extract-plan.ts`](src/lib/ai/extract-plan.ts) with structured outputs: the model must return data matching a strict schema, which is then validated again with zod and re-totalled by code.
+- Used by [`src/lib/ai/extract-plan.ts`](src/lib/ai/extract-plan.ts) with structured outputs (photos go in as images, PDFs as documents, so scanned PDFs work too): the model must return data matching a strict schema, which is then validated again with zod and re-totalled by code.
 - The prompt tells the model to copy values only when printed in the document, to mark anything else as an estimate, and never to compute totals.
 - Without a key: PDFs, Word, Excel and text that use a clear table or bullet layout still import with the built-in reader; images and unusual layouts ask the user to paste text or enter the plan manually.
 
@@ -510,7 +511,7 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 - Calls are made server-side only ([`src/lib/places/google.ts`](src/lib/places/google.ts)) with Text Search, a field mask, `rankPreference: DISTANCE` and routing summaries for travel time. Typed addresses are resolved with the same API.
 - What is sent: coordinates rounded to about 100 m (or the address you typed), the kind of place, and filters. Never health data, targets or preferences. Nothing about your location is stored. Results aren't cached.
 - Directions and map links open Google Maps with the place's coordinates and id; no key is needed for those.
-- AI menu lookup (optional, needs `OPENAI_API_KEY`) sends only the business's name, address and website to OpenAI with web search. Items whose source page isn't cited or on the business's own site are dropped.
+- AI menu lookup (optional, needs `ANTHROPIC_API_KEY` and a Google key) sends only the business's name, address and website to Claude with web search. Items whose source page isn't cited or on the business's own site are dropped.
 
 ---
 
@@ -572,7 +573,7 @@ nano deploy/.env
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Step 3.2 |
 | `DATABASE_URL` | Transaction pooler URI (6543) |
 | `BACKUP_DATABASE_URL` | Session pooler URI (5432); leave empty to turn off backups |
-| `OPENAI_API_KEY`, `USDA_FDC_API_KEY`, `GOOGLE_MAPS_API_KEY` | Optional, see [API configuration](#api-configuration-openai-usda-google) |
+| `ANTHROPIC_API_KEY`, `USDA_FDC_API_KEY`, `GOOGLE_MAPS_API_KEY` | Optional, see [API configuration](#api-configuration-claude-usda-google) |
 | `APP_PORT` | Default `3710`; change it if another service uses that port |
 
 ### 5. Create the database tables
@@ -808,7 +809,7 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - **Secrets:** server-only modules; the service role key never reaches the browser.
 - **Input validation:** zod on every route, size and type checks on uploads (10 MB), validated date and id parameters.
 - **Rate limiting:** per-user windows stored in Postgres (place searches 40/hour; AI menu lookups 15/hour; imports 20/hour; food parsing 80/hour; suggestions 40/hour with AI; plan generation 10/hour with AI; assistant 60/hour with AI).
-- **Health data:** screening answers live in their own owner-only table and are never sent to AI or other services. AI receives only what a request needs (see [OpenAI](#openai-optional)).
+- **Health data:** screening answers live in their own owner-only table and are never sent to AI or other services. AI receives only what a request needs (see [Claude](#claude-optional)).
 - **Allergies:** enforced by code on every AI and non-AI suggestion, not left to the model.
 - **Files:** private Storage buckets, stored under the user's own folder.
 - **Location:** requested only when you tap **Use my current location** in Explore, or you type an address. Coordinates are rounded to about 100 m, used for that one request and never stored (no location history is kept). Only the location, the kind of place and filters go to Google.
@@ -865,8 +866,8 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 | `AUTH_MODE=dev is not allowed in production` | Remove `AUTH_MODE` from production environment variables. |
 | `prepared statement … already exists` on Supabase | Use the transaction pooler URL (port 6543). The client already disables prepared statements. |
 | Magic link opens "That sign-in link has expired" | Add `https://<domain>/auth/callback` to Supabase redirect URLs, and open the link in the same browser. |
-| "We couldn't find a meal plan layout we recognise" | Paste the plan as text with one ingredient per line (`- 5 oz grilled salmon (290 kcal, 31.5 g protein)`), enter it manually, or set `OPENAI_API_KEY`. |
-| Image import asks for AI | Image reading needs `OPENAI_API_KEY`. |
+| "We couldn't find a meal plan layout we recognise" | Paste the plan as text with one ingredient per line (`- 5 oz grilled salmon (290 kcal, 31.5 g protein)`), enter it manually, or set `ANTHROPIC_API_KEY`. |
+| Image import asks for AI | Image reading needs `ANTHROPIC_API_KEY`. |
 | Uploads aren't stored in Supabase Storage | Set `SUPABASE_SERVICE_ROLE_KEY` and run `0002_storage.sql`. Import still works without it; the file just isn't kept. |
 | "Push notifications aren't configured" | Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, then redeploy. |
 | Reminders never arrive | Check a scheduler calls `/api/cron/notifications` every 15 minutes with `CRON_SECRET`, that the device is subscribed (Settings → Notifications → Send a test), and on iPhone that the app was opened from the Home Screen. |

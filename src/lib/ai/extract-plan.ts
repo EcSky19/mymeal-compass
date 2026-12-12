@@ -1,14 +1,11 @@
 import "server-only";
-import type OpenAI from "openai";
 import { z } from "zod";
-import { zodTextFormat } from "openai/helpers/zod";
-import { env } from "../env";
 import { categorizeIngredient } from "../nutrition/categorize";
 import { extractedPlanSchema, type ExtractedPlan } from "../import/schema";
-import { openai } from "./openai";
+import { imageBlock, parseStructured, pdfBlock, type UserContent } from "./claude";
 
 /**
- * Strict-mode schema for OpenAI structured outputs: every field is required and
+ * Schema for structured outputs: every field is required and
  * nullable instead of optional. Converted to ExtractedPlan after parsing.
  */
 const aiIngredient = z.object({
@@ -51,17 +48,17 @@ Rules:
 - Ranges like "5–6 olives": quantity = midpoint, portion_text = the original text.
 - Put cooking instructions in instructions; put general guidance in notes.`;
 
-export async function extractPlanWithAI(input: { text?: string | null; imageDataUrl?: string | null; filename?: string | null }): Promise<ExtractedPlan> {
-  const content: OpenAI.Responses.ResponseInputContent[] = [];
-  if (input.text) content.push({ type: "input_text", text: `Document${input.filename ? ` (${input.filename})` : ""}:\n\n${input.text.slice(0, 120_000)}` });
-  if (input.imageDataUrl) content.push({ type: "input_image", image_url: input.imageDataUrl, detail: "high" });
-  const res = await openai().responses.parse({
-    model: env.openaiModel,
-    instructions: INSTRUCTIONS,
-    input: [{ role: "user", content }],
-    text: { format: zodTextFormat(aiPlan, "meal_plan") },
-  });
-  const parsed = res.output_parsed;
+export async function extractPlanWithAI(input: { text?: string | null; imageDataUrl?: string | null; pdf?: Uint8Array | null; filename?: string | null }): Promise<ExtractedPlan> {
+  const content: Exclude<UserContent, string> = [];
+  if (input.pdf) content.push(pdfBlock(input.pdf));
+  if (input.imageDataUrl) {
+    const img = imageBlock(input.imageDataUrl);
+    if (!img) throw new Error("Unsupported image type. Use JPEG, PNG, GIF or WebP.");
+    content.push(img);
+  }
+  if (input.text && !input.pdf) content.push({ type: "text", text: `Document${input.filename ? ` (${input.filename})` : ""}:\n\n${input.text.slice(0, 120_000)}` });
+  content.push({ type: "text", text: "Extract the meal plan from this document." });
+  const parsed = await parseStructured({ system: INSTRUCTIONS, content, schema: aiPlan, maxTokens: 32000, effort: "medium" });
   if (!parsed) throw new Error("The AI could not read a meal plan from this file");
   return normalize(parsed);
 }

@@ -22,7 +22,7 @@ export interface ImportResult {
 
 /**
  * Extract a plan from a file or pasted text. Uses the deterministic parser first;
- * if it finds nothing (or the file is an image) and an OpenAI key is configured, uses AI.
+ * if it finds nothing (or the file is an image) and a Claude API key is configured, uses AI (Claude reads PDFs and images directly).
  */
 export async function importFromSource(
   userId: string,
@@ -39,7 +39,8 @@ export async function importFromSource(
         text = await extractText(src.kind, src.bytes);
       } catch (e) {
         console.error(e);
-        throw new HttpError(422, "We couldn't read this file. Try another format or paste the text instead.");
+        // Claude can still read a PDF the text extractor can't (e.g. a scanned one).
+        if (!(src.kind === "pdf" && features.ai())) throw new HttpError(422, "We couldn't read this file. Try another format or paste the text instead.");
       }
     }
   }
@@ -65,8 +66,8 @@ export async function importFromSource(
       );
     }
     try {
-      plan = await extractPlanWithAI({ text, imageDataUrl, filename: src.filename });
-      extractor = "openai";
+      plan = await extractPlanWithAI({ text, imageDataUrl, pdf: src.kind === "pdf" && src.bytes ? src.bytes : null, filename: src.filename });
+      extractor = "claude";
     } catch (e) {
       console.error(e);
       throw new HttpError(502, "AI extraction failed. Please try again, or paste the plan as text.");

@@ -164,7 +164,7 @@ export async function generatePlanForUser(userId: string, opts: { style: string;
         diet: style.diet, cuisines: prefs.preferred_cuisines, liked: prefs.liked_foods, allergens: prefs.allergens, excluded: prefs.excluded_ingredients,
         methods: prefs.cooking_methods, policyNotes: policy.ai_rules,
       });
-      extractor = "openai-generator";
+      extractor = "claude-generator";
       plan = guardPlan(plan, prefs, targets.calories_kcal, gaps);
     } catch (e) {
       if (e instanceof HttpError) throw e;

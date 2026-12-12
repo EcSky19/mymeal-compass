@@ -125,12 +125,19 @@ describe("what to order", () => {
 });
 
 describe("AI menu lookup", () => {
+  // Fake Claude client: web search returned one listing site; the model's text cited nothing else.
   const fakeClient = (items: unknown[], citations: string[]) => ({
-    responses: {
-      parse: async () => ({
-        output_parsed: { found_menu: true, items },
-        output: [{ type: "message", content: [{ type: "output_text", text: "", annotations: citations.map((url) => ({ type: "url_citation", url, start_index: 0, end_index: 0, title: "" })) }] }],
-      }),
+    beta: {
+      messages: {
+        parse: async () => ({
+          stop_reason: "end_turn",
+          parsed_output: { found_menu: true, items },
+          content: [
+            { type: "web_search_tool_result", tool_use_id: "s1", content: citations.map((url) => ({ type: "web_search_result", url, title: "", encrypted_content: "", page_age: null })) },
+            { type: "text", text: "{}", citations: [] },
+          ],
+        }),
+      },
     },
   }) as never;
   const ai = (name: string, source_url: string | null, extra: object = {}) => ({
@@ -138,7 +145,7 @@ describe("AI menu lookup", () => {
     estimated_carbs_g: 50, estimated_fat_g: 20, confidence: "medium", assumption: "regular portion", source_url, ...extra,
   });
 
-  it("keeps only items whose source is cited or on the business's own site", async () => {
+  it("keeps only items whose source came from the search results or the business's own site", async () => {
     const r = await lookupMenuWithAI({ name: "Test Taverna", address: "1 Main St", website: "https://www.taverna.example" }, fakeClient([
       ai("Souvlaki plate", "https://taverna.example/menu"),
       ai("Gyro", "https://menus.example.com/test-taverna"),

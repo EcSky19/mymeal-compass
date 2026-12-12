@@ -41,6 +41,10 @@ need_env() {
     [[ -z $val || $val == *"<"* ]] && missing+=("$v")
   done
   ((${#missing[@]} == 0)) || die "Fill in deploy/.env first: ${missing[*]}"
+  grep -qE "^OPENAI_" "$ENV_FILE" && warn "OPENAI_API_KEY/OPENAI_MODEL in deploy/.env are no longer used; the app uses ANTHROPIC_API_KEY now."
+  [[ -z $(get ANTHROPIC_API_KEY) ]] && warn "ANTHROPIC_API_KEY is empty, so AI features are off (the app still works without them)."
+  [[ -z $(get GOOGLE_MAPS_API_KEY) ]] && say "No GOOGLE_MAPS_API_KEY: Find Food Near Me will show that it isn't set up."
+  true
   if [[ -n $(get AUTH_MODE) || -n $(get PLACES_DEMO) ]]; then die "Remove AUTH_MODE and PLACES_DEMO from deploy/.env on a public server."; fi
 }
 

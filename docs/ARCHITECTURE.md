@@ -11,7 +11,7 @@ MyMeal Compass is a multi-user, mobile-first PWA. Each user's **approved weekly 
 | Data | PostgreSQL on Supabase, accessed server-side with `postgres` (postgres.js) |
 | Auth | Supabase Auth (email + password, magic link) via `@supabase/ssr` cookies |
 | Files | Supabase Storage, private buckets (`meal-plan-uploads`, `progress-photos`) |
-| AI | OpenAI API (structured outputs, tool calling) — server-side only |
+| AI | Claude API (structured outputs, vision, tool use, web search) — server-side only |
 | Nutrition data | USDA FoodData Central, Open Food Facts (server-side lookups) |
 | Places / maps | Google Places API (New), Google Maps links |
 | Charts | Recharts (progress views) |
@@ -40,7 +40,7 @@ PostgreSQL (Supabase)
 
 * **Deterministic math is separate from AI.** Every total, remaining amount, portion scale and validation check lives in `src/lib/nutrition` as pure functions. AI output (import extraction, estimates, suggestions) is parsed with zod and then *re-totalled by code*; AI arithmetic is never trusted.
 * **RLS is enforced even for server code.** `withUser()` opens a transaction, sets `request.jwt.claims` to the signed-in user and switches to the `authenticated` role, so a bug in a query cannot read another user's rows.
-* **Keys stay on the server.** Only `NEXT_PUBLIC_SUPABASE_URL` and the anon key reach the browser (needed for the auth cookie flow). OpenAI, USDA, Google and the database URL are server-only (`import "server-only"`).
+* **Keys stay on the server.** Only `NEXT_PUBLIC_SUPABASE_URL` and the anon key reach the browser (needed for the auth cookie flow). Anthropic, USDA, Google and the database URL are server-only (`import "server-only"`).
 * **Cache Components.** Pages are static shells; user data is fetched client-side from `/api/*`, so nothing personal is prerendered or cached on the server.
 
 ## Planned vs actual, and history
@@ -79,7 +79,7 @@ Derived by `deriveStatus()` in `src/lib/nutrition/engine.ts`.
 
 1. Upload (PDF, DOCX, XLSX, image, pasted text) or manual entry → `meal_plan_imports` row; the file goes to the private Storage bucket when Storage is configured.
 2. Text extraction: `unpdf` (PDF), `mammoth` (DOCX), `exceljs` (XLSX); images go straight to the vision model.
-3. Structuring: OpenAI structured output against the `ExtractedPlan` zod schema. Without an API key, a deterministic table parser handles plans laid out as `ingredient · portion · kcal · protein` rows (it parses the bundled sample plan exactly).
+3. Structuring: Claude structured output against the `ExtractedPlan` zod schema. Without an API key, a deterministic table parser handles plans laid out as `ingredient · portion · kcal · protein` rows (it parses the bundled sample plan exactly).
 4. Validation (`validatePlan`): recomputes meal and day totals from ingredients, compares them with the totals printed in the document, checks Atwater consistency when macros are present, and flags missing values. Imported values stay labelled *imported*; filled gaps are *estimated*.
 5. Review screen → user edits → **Approve** creates the template (optionally activates it). Multiple templates can be saved, duplicated and re-activated.
 
@@ -119,7 +119,7 @@ Explore ──► /api/places/search  (geolocation on tap, or typed address)
               filterPlaces ──► typicalRecommendations (meal bank by place type, labelled "not confirmed", no price)
         ──► /api/places/menu
               pasted text ──► parseMenuText ──► AI estimate or reference parser   (basis: menu_estimate)
-              lookup ──► OpenAI web search, items kept only if the source host is cited or the business's own site
+              lookup ──► Claude web search, items kept only if the source host is cited or the business's own site
               menuRecommendations: allergen guard → budget fit → published nutrition first
         ──► replace (source "nearby") ──► meal_replacements row (place name, basis, source URL; no coordinates)
 ```

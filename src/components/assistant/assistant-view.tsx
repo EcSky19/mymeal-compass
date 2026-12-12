@@ -103,7 +103,7 @@ export function AssistantView() {
                 <div className="flex flex-wrap justify-center gap-2">
                   {PROMPTS.map((p) => <button key={p} onClick={() => send(p)} className="rounded-full border border-border px-3 py-1.5 text-sm hover:bg-surface-2">{p}</button>)}
                 </div>
-                {!data.ai && <p className="mx-auto max-w-md text-xs text-muted">Running in quick-answer mode: it understands common questions and food descriptions using your data. Full conversations need an OpenAI key on the server.</p>}
+                {!data.ai && <p className="mx-auto max-w-md text-xs text-muted">Running in quick-answer mode: it understands common questions and food descriptions using your data. Full conversations need a Claude API key on the server.</p>}
               </div>
             )}
             {messages.map((m) => (
