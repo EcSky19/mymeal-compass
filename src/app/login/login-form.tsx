@@ -8,16 +8,57 @@ import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { api } from "@/lib/client/api";
 
-export function LoginForm({ devMode }: { devMode: boolean }) {
+export type OAuthProvider = "google" | "facebook";
+
+const PROVIDER_LABEL: Record<OAuthProvider, string> = { google: "Google", facebook: "Facebook" };
+
+function ProviderIcon({ provider }: { provider: OAuthProvider }) {
+  if (provider === "google") {
+    return (
+      <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+        <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.4-1.7 4.1-5.5 4.1-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.6 6.7 2.6 12s4.2 9.5 9.4 9.5c5.4 0 9-3.8 9-9.2 0-.6-.1-1.1-.2-1.6H12z" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+      <path fill="#1877F2" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z" />
+    </svg>
+  );
+}
+
+const ERRORS: Record<string, string> = {
+  link: "That sign-in link has expired. Please try again.",
+  oauth: "Sign-in with that account didn't finish. Please try again, or use your email.",
+};
+
+export function LoginForm({ devMode, providers = [] }: { devMode: boolean; providers?: OAuthProvider[] }) {
   const params = useSearchParams();
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup" | "magic">(params.get("mode") === "signup" ? "signup" : "signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(params.get("error") ? "That sign-in link has expired. Please try again." : null);
+  const [error, setError] = useState<string | null>(params.get("error") ? (ERRORS[params.get("error")!] ?? ERRORS.link) : null);
   const [notice, setNotice] = useState<string | null>(null);
   const next = params.get("next")?.startsWith("/") && !params.get("next")?.startsWith("//") ? params.get("next")! : "/today";
+
+  async function withProvider(provider: OAuthProvider) {
+    setBusy(true);
+    setError(null);
+    try {
+      const { supabaseBrowser } = await import("@/lib/supabase/client");
+      const { error } = await supabaseBrowser().auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+      });
+      if (error) throw error;
+      // The browser is now leaving for the provider's sign-in page.
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sign-in failed");
+      setBusy(false);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -69,6 +110,18 @@ export function LoginForm({ devMode }: { devMode: boolean }) {
               Development sign-in: enter any email. No password is checked. This mode is disabled in production.
             </p>
           )}
+          {providers.length > 0 && (
+            <div className="mt-5 space-y-2">
+              {providers.map((p) => (
+                <Button key={p} type="button" variant="outline" className="w-full" disabled={busy} onClick={() => withProvider(p)}>
+                  <ProviderIcon provider={p} /> Continue with {PROVIDER_LABEL[p]}
+                </Button>
+              ))}
+              <div className="flex items-center gap-3 pt-2 text-xs text-muted">
+                <span className="h-px flex-1 bg-border" /> or use your email <span className="h-px flex-1 bg-border" />
+              </div>
+            </div>
+          )}
           <form onSubmit={submit} className="mt-5 space-y-4">
             <Field label="Email">
               <Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -95,6 +148,9 @@ export function LoginForm({ devMode }: { devMode: boolean }) {
             </div>
           )}
         </Card>
+        <p className="text-center text-xs text-muted">
+          By continuing you agree to how we handle your data in our <Link href="/privacy" className="underline">privacy policy</Link>.
+        </p>
       </div>
     </div>
   );

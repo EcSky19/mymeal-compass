@@ -347,7 +347,7 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── (app)/                 signed-in pages: today, plan, import, assistant, explore,
 │   │   │                          progress, grocery, favorites, history, reports, settings, onboarding
 │   │   ├── api/                   route handlers (see API reference)
-│   │   ├── auth/callback/         Supabase email-link landing
+│   │   ├── auth/callback/         Supabase email-link and Google/Facebook sign-in landing
 │   │   ├── login/, offline/       public pages
 │   │   ├── manifest.ts            PWA manifest
 │   │   └── page.tsx               landing page
@@ -439,6 +439,7 @@ Copy [`.env.example`](.env.example) to `.env.local` (local) or add these in your
 | `ANTHROPIC_MODEL` | No | No | Claude model. Default `claude-opus-5-5`; `claude-sonnet-5-5` is cheaper. |
 | `USDA_FDC_API_KEY` | No | No | USDA FoodData Central search. Without it, the built-in reference table and Open Food Facts are used. |
 | `GOOGLE_MAPS_API_KEY` | For Explore | No | Google Places API (New) for Find Food Near Me. Without it, Explore explains that it isn't set up. |
+| `AUTH_PROVIDERS` | No | No | Sign-in buttons to show: `google`, `facebook` or `google,facebook`. Turn each provider on in Supabase first. Read at request time, so a restart is enough. |
 | `PLACES_DEMO` | No | No | `1` shows clearly labelled sample places in local development (only with `AUTH_MODE=dev`, never in production). |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | For reminders | Yes | Web Push public key. Generate a pair with `npx web-push generate-vapid-keys`. |
 | `VAPID_PRIVATE_KEY` | For reminders | **No** | Web Push private key. Keep secret. |
@@ -512,6 +513,15 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 - What is sent: coordinates rounded to about 100 m (or the address you typed), the kind of place, and filters. Never health data, targets or preferences. Nothing about your location is stored. Results aren't cached.
 - Directions and map links open Google Maps with the place's coordinates and id; no key is needed for those.
 - AI menu lookup (optional, needs `ANTHROPIC_API_KEY` and a Google key) sends only the business's name, address and website to Claude with web search. Items whose source page isn't cited or on the business's own site are dropped.
+
+### Google and Facebook sign-in (optional)
+Sign-in uses Supabase OAuth. The buttons appear only for providers listed in `AUTH_PROVIDERS`. New accounts go through onboarding like email sign-ups, and the name comes from the provider profile ([`0005_oauth_names.sql`](supabase/migrations/0005_oauth_names.sql)). Only the name, email and account id are received; nothing is posted or shared back.
+
+The redirect URI for both providers is your Supabase callback, `https://<project-ref>.supabase.co/auth/v1/callback` (copy it from **Authentication → Sign In / Providers** in Supabase). Supabase then returns to `https://<your-domain>/auth/callback`, which must be in **Authentication → URL Configuration → Redirect URLs**.
+
+- **Google:** in Google Cloud, open **Google Auth Platform**. Set up **Branding** (app name, support email, home page, privacy policy `https://<your-domain>/privacy`, authorized domains `<your-domain>` and `supabase.co`), set **Audience** to External and publish it, then under **Clients** create a **Web application** client with JavaScript origin `https://<your-domain>` and the redirect URI above. Paste the client ID and secret into Supabase's **Google** provider.
+- **Facebook:** at developers.facebook.com create an app with the use case **Authenticate and request data from users with Facebook Login**. Under the use case, make sure `email` and `public_profile` are added, and in **Facebook Login → Settings** add the redirect URI above. In **App settings → Basic** set the privacy policy and data deletion URLs (`https://<your-domain>/privacy` and `https://<your-domain>/privacy#delete`), an icon and a category, then publish the app. Paste the App ID and App Secret into Supabase's **Facebook** provider.
+- Then set `AUTH_PROVIDERS=google,facebook` and restart the app.
 
 ---
 

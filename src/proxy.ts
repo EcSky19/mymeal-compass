@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/auth", "/api/auth", "/manifest.webmanifest", "/sw.js", "/offline"];
+const PUBLIC = ["/login", "/privacy", "/auth", "/api/auth", "/manifest.webmanifest", "/sw.js", "/offline"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
 export async function proxy(request: NextRequest) {
