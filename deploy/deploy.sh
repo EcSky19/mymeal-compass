@@ -164,5 +164,5 @@ case $cmd in
   logs)     dc logs -f --tail=100 ${2:-} ;;
   restart)  dc restart; wait_healthy ;;
   stop)     dc down ;;
-  *)        sed -n '2,15p' "$SELF"; exit 1 ;;
+  *)        sed -n '2,13p' "$SELF"; exit 1 ;;
 esac
