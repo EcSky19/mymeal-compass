@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Creates a local database with the Supabase stub + migrations (for dev auth and integration tests).
+# Usage: DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run db:local
+set -euo pipefail
+URL="${DATABASE_URL:?Set DATABASE_URL}"
+DB="${URL##*/}"; ADMIN="${URL%/*}/postgres"
+psql "$ADMIN" -tc "select 1 from pg_database where datname='$DB'" | grep -q 1 || psql "$ADMIN" -c "create database \"$DB\""
+psql "$URL" -v ON_ERROR_STOP=1 -q -f scripts/local-db/supabase-stub.sql -f supabase/migrations/0001_init.sql
+echo "Local database ready: $URL"

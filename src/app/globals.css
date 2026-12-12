@@ -1,26 +1,77 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8f4ea;        /* warm ivory */
+  --surface: #fffdf7;
+  --surface-2: #f1ecdf;
+  --foreground: #23261f;
+  --muted: #6d6f63;
+  --border: #e4ddcb;
+  --olive: #5f7a32;
+  --olive-strong: #4b6226;
+  --olive-soft: #e6ecd4;
+  --sea: #3f6f8f;               /* muted Mediterranean blue */
+  --sea-soft: #dce8f0;
+  --terracotta: #b8653c;
+  --terracotta-soft: #f5e1d5;
+  --ring: #5f7a32;
+}
+
+.dark {
+  --background: #131512;
+  --surface: #1b1e19;
+  --surface-2: #242822;
+  --foreground: #ecebe3;
+  --muted: #a3a596;
+  --border: #31362d;
+  --olive: #a6bf6e;
+  --olive-strong: #bfd48a;
+  --olive-soft: #2b3420;
+  --sea: #8db6d3;
+  --sea-soft: #1e2d38;
+  --terracotta: #e09468;
+  --terracotta-soft: #3a261b;
+  --ring: #a6bf6e;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-olive: var(--olive);
+  --color-olive-strong: var(--olive-strong);
+  --color-olive-soft: var(--olive-soft);
+  --color-sea: var(--sea);
+  --color-sea-soft: var(--sea-soft);
+  --color-terracotta: var(--terracotta);
+  --color-terracotta-soft: var(--terracotta-soft);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --radius-card: 1.25rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up { animation: fade-up 0.35s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
