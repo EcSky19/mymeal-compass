@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Compass } from "lucide-react";
+import { Compass, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
@@ -32,6 +32,28 @@ const ERRORS: Record<string, string> = {
   oauth: "Sign-in with that account didn't finish. Please try again, or use your email.",
 };
 
+/** Turns Supabase auth errors into plain messages. Unknown errors keep Supabase's own text. */
+export function friendlyAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === "object" && err && "message" in err ? String((err as { message: unknown }).message) : "";
+  const code = typeof err === "object" && err && "code" in err ? String((err as { code: unknown }).code) : "";
+  const m = `${code} ${raw}`.toLowerCase();
+  if (m.includes("rate limit") || m.includes("over_email_send_rate_limit") || m.includes("over_request_rate_limit"))
+    return "Too many emails were sent just now. Please wait a few minutes and try again.";
+  if (m.includes("not authorized") || m.includes("email_address_not_authorized"))
+    return "We couldn't send the confirmation email to this address yet. Please try Google or Facebook sign-in, or try again later.";
+  if (m.includes("invalid login credentials") || m.includes("invalid_credentials")) return "That email and password don't match. Try again, or email yourself a sign-in link.";
+  if (m.includes("email not confirmed") || m.includes("email_not_confirmed")) return "Please confirm your email first. Check your inbox (and spam) for the link we sent.";
+  if (m.includes("weak_password") || m.includes("password should")) return raw || "Please choose a stronger password.";
+  if (m.includes("user already registered") || m.includes("user_already_exists")) return "An account with this email already exists. Sign in instead.";
+  if (m.includes("failed to fetch") || m.includes("network") || m.includes("timed out")) return "We couldn't reach the sign-in service. Check your connection and try again.";
+  return raw || "Something went wrong. Please try again.";
+}
+
+/** Rejects if the sign-in service doesn't answer, so the button never spins forever. */
+function withTimeout<T>(p: Promise<T>, ms = 20000): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("The sign-in service timed out")), ms))]);
+}
+
 export function LoginForm({ devMode, providers = [] }: { devMode: boolean; providers?: OAuthProvider[] }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -41,6 +63,8 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(params.get("error") ? (ERRORS[params.get("error")!] ?? ERRORS.link) : null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<{ email: string; kind: "signup" | "magic" } | null>(null);
+  const [resent, setResent] = useState(false);
   const next = params.get("next")?.startsWith("/") && !params.get("next")?.startsWith("//") ? params.get("next")! : "/today";
 
   async function withProvider(provider: OAuthProvider) {
@@ -55,7 +79,29 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
       if (error) throw error;
       // The browser is now leaving for the provider's sign-in page.
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed");
+      console.error("OAuth sign-in failed", err);
+      setError(friendlyAuthError(err));
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    if (!sentTo) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { supabaseBrowser } = await import("@/lib/supabase/client");
+      const supabase = supabaseBrowser();
+      const redirect = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+      const { error } =
+        sentTo.kind === "signup"
+          ? await withTimeout(supabase.auth.resend({ type: "signup", email: sentTo.email, options: { emailRedirectTo: redirect } }))
+          : await withTimeout(supabase.auth.signInWithOtp({ email: sentTo.email, options: { emailRedirectTo: redirect } }));
+      if (error) throw error;
+      setResent(true);
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -76,23 +122,34 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
       const supabase = supabaseBrowser();
       const redirect = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
       if (mode === "magic") {
-        const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } });
+        const { error } = await withTimeout(supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } }));
         if (error) throw error;
-        setNotice("Check your email for a sign-in link.");
+        setSentTo({ email, kind: "magic" });
       } else if (mode === "signup") {
         if (password.length < 8) throw new Error("Use at least 8 characters for your password.");
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirect } });
+        const { data, error } = await withTimeout(supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirect } }));
         if (error) throw error;
-        if (data.session) router.replace("/onboarding");
-        else setNotice("Check your email to confirm your account, then come back to sign in.");
+        if (data.session) {
+          router.replace("/onboarding");
+          router.refresh();
+        } else if (data.user && data.user.identities?.length === 0) {
+          // Supabase answers this way, without an error, when the email already has an account.
+          setMode("signin");
+          setPassword("");
+          setError(null);
+          setNotice("You already have an account with this email. Sign in below, or email yourself a sign-in link.");
+        } else {
+          setSentTo({ email, kind: "signup" });
+        }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await withTimeout(supabase.auth.signInWithPassword({ email, password }));
         if (error) throw error;
         router.replace(next);
         router.refresh();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed");
+      console.error("Sign-in failed", err);
+      setError(friendlyAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -110,6 +167,23 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
               Development sign-in: enter any email. No password is checked. This mode is disabled in production.
             </p>
           )}
+          {sentTo ? (
+            <div className="mt-5 space-y-4" role="status">
+              <div className="flex gap-3 rounded-xl bg-olive-soft p-4 text-sm">
+                <MailCheck className="mt-0.5 size-5 shrink-0 text-olive" />
+                <div>
+                  <p className="font-semibold">Check your email</p>
+                  <p className="mt-1 text-muted">
+                    We sent a {sentTo.kind === "signup" ? "confirmation" : "sign-in"} link to <strong className="text-foreground">{sentTo.email}</strong>. Open it on this device to {sentTo.kind === "signup" ? "finish creating your account" : "sign in"}. It can take a minute; check spam too.
+                  </p>
+                </div>
+              </div>
+              {error && <p className="text-sm text-terracotta" role="alert">{error}</p>}
+              {resent && !error && <p className="text-sm text-olive">Sent again.</p>}
+              <Button type="button" variant="outline" className="w-full" loading={busy} onClick={resend}>Send the email again</Button>
+              <button type="button" className="w-full text-sm text-muted hover:text-foreground" onClick={() => { setSentTo(null); setResent(false); setError(null); }}>Use a different email</button>
+            </div>
+          ) : (<>
           {providers.length > 0 && (
             <div className="mt-5 space-y-2">
               {providers.map((p) => (
@@ -131,8 +205,8 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
                 <Input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 8 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>
             )}
-            {error && <p className="text-sm text-terracotta" role="alert">{error}</p>}
-            {notice && <p className="text-sm text-olive" role="status">{notice}</p>}
+            {error && <p className="rounded-xl bg-terracotta-soft px-3 py-2 text-sm text-terracotta" role="alert">{error}</p>}
+            {notice && <p className="rounded-xl bg-olive-soft px-3 py-2 text-sm text-olive" role="status">{notice}</p>}
             <Button type="submit" className="w-full" loading={busy}>
               {devMode ? "Continue" : mode === "signup" ? "Create account" : mode === "magic" ? "Email me a link" : "Sign in"}
             </Button>
@@ -147,6 +221,7 @@ export function LoginForm({ devMode, providers = [] }: { devMode: boolean; provi
               )}
             </div>
           )}
+          </>)}
         </Card>
         <p className="text-center text-xs text-muted">
           By continuing you agree to how we handle your data in our <Link href="/privacy" className="underline">privacy policy</Link>.
