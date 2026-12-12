@@ -80,5 +80,17 @@ export async function runDayAction(userId: string, date: string, a: DayAction) {
         where id = ${a.suggestion_id} and status = 'proposed'`;
     });
   }
+  if (a.action === "replace" && a.source === "nearby" && a.nearby) {
+    // Keep a record of the nearby choice for history (place name and source only, no location).
+    const nearby = a.nearby;
+    await withUser(userId, async (tx) => {
+      const replacement = day.meals.find((m) => m.replaces_daily_meal_id === a.meal_id && m.origin === "replacement");
+      const chosen = { id: a.option_id ?? null, name: a.name, place_name: nearby.place_name, basis: nearby.basis, source_url: nearby.source_url };
+      await tx`
+        insert into meal_replacements (user_id, original_daily_meal_id, replacement_daily_meal_id, context, options, chosen_option, explanation, status, decided_at)
+        values (${userId}, ${a.meal_id}, ${replacement?.id ?? null}, ${nearby.context}, ${tx.json([chosen] as never)}, ${tx.json(chosen as never)},
+          ${`Chosen in Find Food Near Me at ${nearby.place_name}`}, 'accepted', now())`;
+    });
+  }
   return day;
 }

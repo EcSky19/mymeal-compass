@@ -28,6 +28,7 @@ Safety (always):
 - Never suggest skipping meals, fasting to compensate, extreme restriction, purging, or exercise to "burn off" food. Occasional deviations are normal.
 - Respect allergies strictly and never suggest excluded foods (see get_preferences).
 - Never invent restaurants, businesses, menu items, prices or opening hours. Describe what to look for instead.
+- You can't see nearby businesses. For real places near them, point the user to Explore → "Find food near me", which lists real places from Google with options sized to their plan.
 - You don't give medical advice. For medical questions, symptoms, medications or eating-disorder concerns, encourage them to talk to a doctor or registered dietitian. If someone mentions self-harm or crisis, encourage them to contact local emergency services or a crisis line right away.`;
 
 /**
@@ -99,6 +100,10 @@ export async function runAssistantRules(ctx: ToolContext, message: string): Prom
   const logMatch = message.match(/^\s*(?:i\s+(?:just\s+)?(?:had|ate|drank|grabbed)|log|i've had|i have had)\s+(.+)$/i);
   const wantsAlternative = /\b(instead|replace|alternative|swap|something else|what (?:should|can|could) i (?:eat|have))\b/.test(m);
   const slot = SLOT_WORDS.find((s) => m.includes(s));
+
+  if (/\b(near ?by|near me|around here|close by|in the area)\b/.test(m)) {
+    return reply("For real places near you, open Explore → “Find food near me”. Share your location or type an address, and you'll see nearby restaurants, delis and grocery stores with options sized to what's left of your day. You choose whether to use one. If you tell me where you'll eat (restaurant, takeout, grocery store), I can also suggest what to look for.");
+  }
 
   if (logMatch && !wantsAlternative) {
     const description = logMatch[1].replace(/\s+(?:for|at)\s+(breakfast|lunch|dinner|a snack)\b.*$/i, "").trim();

@@ -48,7 +48,7 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 | Unplanned meals | Record the excess | Describe it in plain words, and the rest of the day adapts |
 | No plan yet | Start from a blank diary | Generate a 7-day plan sized to your targets and allergies |
 | Safety | Any target accepted | Health screening, calorie floors and a weekly pace cap |
-| Eating out | Search individual foods | Nearby meals that fit your plan (Phase 3) |
+| Eating out | Search individual foods | Real nearby places, with dishes sized to what's left of your day |
 | Groceries | A separate app | Shopping list generated from your plan |
 | Tone | Streaks and red numbers | Occasional deviations are normal. Nothing suggests skipping meals or compensating |
 
@@ -107,7 +107,7 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
   - **Mark as eaten** (one tap on the circle) and **Undo**, with an undo shortcut in the confirmation toast.
   - **Modify portion:** tick off ingredients you didn't eat, or change any quantity in any compatible unit (oz ↔ g, tsp ↔ tbsp ↔ cup). Totals recalculate live.
   - **Replace meal:** pick another meal from your plan (sorted by slot and calorie closeness), a favorite, or enter one manually. The original is kept and can be restored.
-  - **Find nearby alternative:** links to Explore (Phase 3).
+  - **Find nearby alternative:** opens Find Food Near Me for that meal.
   - **Skip meal** and **Unskip**.
   - **Reschedule:** change the time, or move the meal to another day or slot.
   - **Edit today's plan:** change serving size (0.5×, 0.75×, 1.25×, custom) or swap individual ingredients for this day only.
@@ -144,6 +144,18 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 
 ### Food lookups ✅
 - A built-in table of about 90 common foods with USDA reference values, plus **USDA FoodData Central** (with a key) and **Open Food Facts** search and barcode lookup.
+
+### Find Food Near Me ✅
+- Open **Explore**, or tap **Find nearby alternative** on a meal. It asks for your location only when you tap **Use my current location**; or type an address, ZIP code or neighbourhood.
+- Searches **real businesses from Google Places**: Mediterranean, Greek and Turkish restaurants, healthy fast-casual, any restaurant, grocery stores, supermarkets, delis and takeout.
+- For each place: name, address, distance, travel time (Google's route, or a labelled estimate), open now and weekly hours, price level or range, rating, website/menu link, Google Maps link, phone and **Directions**. Anything Google doesn't provide says "unavailable"; nothing is filled in.
+- **What to order**, always labelled by where it comes from:
+  - **Published nutrition:** items from the real menu with nutrition the business publishes (shown first).
+  - **On the menu · estimated:** items from the real menu, either pasted by you (from the website or a photo of the board) or looked up online with AI, where every item must link to its source page. Calories and protein are estimated and labelled.
+  - **Typical dish · not confirmed:** a common dish at that kind of place, built from USDA reference foods and clearly marked as not confirmed on this menu, with no price.
+- Each option shows calories, protein, fit against the meal's budget, suggested ordering changes (dressing on the side, half the rice, grilled not fried), source and confidence.
+- **Filters:** distance, walking or driving, price, rating, open now, vegetarian options, maximum calories and minimum protein. Allergies and "never suggest" foods are always filtered out.
+- **Use instead** replaces the chosen planned meal for that day (or logs it as an extra meal), records the choice, and the rest of the day is recalculated, with the Adjust banner if needed.
 
 ### Installable app ✅
 - Installs on iPhone, Android and desktop, with an app icon, standalone window, shortcuts and an offline screen. Personal data is never cached offline.
@@ -319,7 +331,7 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   ├── components/
 │   │   ├── ui/                    button, card, sheet, input, chips, toast, rings, states
 │   │   ├── meals/                 meal card, sheets (portion, replace, reschedule, serving, unplanned)
-│   │   ├── today/, plan/, import/, settings/, progress/, grocery/, assistant/, app/
+│   │   ├── today/, plan/, import/, settings/, progress/, grocery/, assistant/, explore/, app/
 │   ├── data/                      presets, sample plan JSON
 │   ├── lib/
 │   │   ├── nutrition/             pure engine, safety rules, allergens, adjustment engine + tests
@@ -327,6 +339,7 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── logging/               plain-language food parser
 │   │   ├── suggest/               meal bank, plan generator, replacement ranking + tests
 │   │   ├── assistant/             assistant tools, AI loop and rule-based fallback
+│   │   ├── places/                Google Places client, labelled dev sample data, what-to-order logic + tests
 │   │   ├── import/                schema, heuristic parser, text extraction + tests
 │   │   ├── ai/                    OpenAI client, plan extraction, food estimates, ideas, plan writing
 │   │   ├── services/              database services
@@ -397,7 +410,8 @@ Copy [`.env.example`](.env.example) to `.env.local` (local) or add these in your
 | `OPENAI_API_KEY` | No | No | Enables AI plan extraction and image uploads, AI food estimates and photos, AI replacement ideas, AI plan writing and the tool-calling assistant. Everything has a non-AI fallback. |
 | `OPENAI_MODEL` | No | No | OpenAI model. Default `gpt-5.5`. |
 | `USDA_FDC_API_KEY` | No | No | USDA FoodData Central search. Without it, the built-in reference table and Open Food Facts are used. |
-| `GOOGLE_MAPS_API_KEY` | Later | No | Google Places / Maps for Find Food Near Me (Phase 3). |
+| `GOOGLE_MAPS_API_KEY` | For Explore | No | Google Places API (New) for Find Food Near Me. Without it, Explore explains that it isn't set up. |
+| `PLACES_DEMO` | No | No | `1` shows clearly labelled sample places in local development (only with `AUTH_MODE=dev`, never in production). |
 
 Only `NEXT_PUBLIC_*` variables are bundled into client code. Everything else is read in [`src/lib/env.ts`](src/lib/env.ts), which imports `server-only`.
 
@@ -458,8 +472,12 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 ### USDA FoodData Central and Open Food Facts
 - Get a free key at fdc.nal.usda.gov/api-key-signup and set `USDA_FDC_API_KEY` to add USDA search. Open Food Facts needs no key. Only the search text or barcode is sent, with a generic user agent and a 4-second timeout.
 
-### Google Places / Maps (Phase 3)
-- Enable **Places API (New)** in Google Cloud, create a key restricted to that API, and set `GOOGLE_MAPS_API_KEY`. Requests will be made server-side only, sending coordinates and a cuisine keyword, never health data.
+### Google Places / Maps
+- In Google Cloud, enable **Places API (New)**, create an API key restricted to that API (and to your server, if you can), and set `GOOGLE_MAPS_API_KEY`. Billing must be enabled on the project.
+- Calls are made server-side only ([`src/lib/places/google.ts`](src/lib/places/google.ts)) with Text Search, a field mask, `rankPreference: DISTANCE` and routing summaries for travel time. Typed addresses are resolved with the same API.
+- What is sent: coordinates rounded to about 100 m (or the address you typed), the kind of place, and filters. Never health data, targets or preferences. Nothing about your location is stored. Results aren't cached.
+- Directions and map links open Google Maps with the place's coordinates and id; no key is needed for those.
+- AI menu lookup (optional, needs `OPENAI_API_KEY`) sends only the business's name, address and website to OpenAI with web search. Items whose source page isn't cited or on the business's own site are dropped.
 
 ---
 
@@ -534,7 +552,7 @@ Actions for `POST /api/day/{date}/actions` (field `action`):
 | `reschedule` | `meal_id`, `time` (`HH:MM` or null) | Change the time |
 | `scale` | `meal_id`, `factor` | Change today's serving size |
 | `edit` | `meal_id`, optional `name`, `instructions`, `lines` | Edit today's planned ingredients |
-| `replace` | `meal_id`, `source`, `name`, `lines`, optional `instructions`, `suggestion_id`, `option_id` | Replace with another meal; records which suggestion was chosen |
+| `replace` | `meal_id`, `source`, `name`, `lines`, optional `instructions`, `suggestion_id`, `option_id`, `nearby` | Replace with another meal; records which suggestion or nearby option was chosen (place name and source only) |
 | `revert_replace` | `meal_id` (the replacement) | Restore the original |
 | `log_unplanned` | `description`, `kcal`, `protein_g`, `carbs_g`, `fat_g`, optional `replaces_meal_id`, `items` | Log unplanned food. With `items`, totals are computed from them |
 | `adjust_day` | `meal_ids` | Apply the current adjustment proposal to the chosen meals (day only) |
@@ -574,6 +592,9 @@ curl -X POST https://<host>/api/day/2026-12-12/actions \
 | `GET` | `/api/foods/search?q=` | Reference, USDA and Open Food Facts results |
 | `GET` | `/api/foods/barcode/{code}` | Open Food Facts product lookup |
 | `GET`/`POST` | `/api/assistant` | Load a conversation / send a message |
+| `GET` | `/api/places/status` | Whether Places is configured (`google`, `demo` or `off`) and whether AI menu lookup is available |
+| `POST` | `/api/places/search` | `{ location?: {lat,lng}, query?, category, radius_m, travel_mode, open_now, max_price, min_rating, vegetarian, max_kcal, min_protein_g, date?, meal_id? }` → places with typical options sized to the meal |
+| `POST` | `/api/places/menu` | `{ place, text? \| lookup: true, date?, meal_id?, … }` → menu-based options with source and confidence |
 | `POST` | `/api/assistant/actions` | `{ message_id, action_id, decision: "confirm" \| "dismiss" }` |
 
 ---
@@ -590,7 +611,7 @@ DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run db:local
 TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integration
 ```
 
-**Unit tests (94)** cover:
+**Unit tests (107)** cover:
 - Portion parsing (fractions, ranges, plurals) and unit conversion.
 - Nutrient sums, unknown macros, and portion scaling: 5 oz planned, 3 oz eaten → calories and protein recalculated; grams vs ounces; larger portions.
 - Meal completion: full, partial, deselected ingredients, larger-than-planned, nothing eaten.
@@ -606,10 +627,11 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integratio
 - Plain-language parsing ("two slices of pepperoni pizza and a small Coke", "half a cup of rice", "150g grilled chicken").
 - The plan generator for every style: within 10 % of target, no allergens or off-diet foods, no back-to-back repeats.
 - Replacement ranking: at least 3 options in every context, allergen filtering, budget scaling.
+- Find Food Near Me: distance, coordinate rounding, travel estimates, filters, Google response normalisation (unknown fields stay empty, unsafe links dropped), typical dishes labelled as not confirmed and never priced, menu ranking with published nutrition first, pasted-menu parsing, ordering tips, and the AI menu lookup dropping items without a cited source.
 
-**Integration tests (11)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, RLS isolation, refusing unsafe onboarding targets, describe-and-log followed by adjusting the day (once), choosing a suggested replacement, assistant proposals that change nothing until confirmed (and only once, and only by their owner), and generating a plan into the review queue.
+**Integration tests (12)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, RLS isolation, refusing unsafe onboarding targets, describe-and-log followed by adjusting the day (once), choosing a suggested replacement, assistant proposals that change nothing until confirmed (and only once, and only by their owner), generating a plan into the review queue, and Find Food Near Me end to end (search, pasted menu, replacing a meal, and checking that no location is stored).
 
-During development the app was also exercised end to end in Chrome (16 Phase 1 flows, plus 13 Phase 2 flows: screening, target helper, allergy picker, plan library → review → approve, describe-it logging, adjust sheet, restaurant suggestions, assistant confirm, settings) with no console errors.
+During development the app was also exercised end to end in Chrome (16 Phase 1 flows, 13 Phase 2 flows: screening, target helper, allergy picker, plan library → review → approve, describe-it logging, adjust sheet, restaurant suggestions, assistant confirm, settings; and 8 Phase 3 flows with sample places: open from a meal card, current location, categories and filters, ZIP search, paste a menu, replace the meal, see it on Today, assistant pointer) with no console errors.
 
 ---
 
@@ -619,11 +641,11 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - **Authorization:** RLS on every user table, applied to server queries via `withUser()`.
 - **Secrets:** server-only modules; the service role key never reaches the browser.
 - **Input validation:** zod on every route, size and type checks on uploads (10 MB), validated date and id parameters.
-- **Rate limiting:** per-user windows stored in Postgres (imports 20/hour; food parsing 80/hour; suggestions 40/hour with AI; plan generation 10/hour with AI; assistant 60/hour with AI).
+- **Rate limiting:** per-user windows stored in Postgres (place searches 40/hour; AI menu lookups 15/hour; imports 20/hour; food parsing 80/hour; suggestions 40/hour with AI; plan generation 10/hour with AI; assistant 60/hour with AI).
 - **Health data:** screening answers live in their own owner-only table and are never sent to AI or other services. AI receives only what a request needs (see [OpenAI](#openai-optional)).
 - **Allergies:** enforced by code on every AI and non-AI suggestion, not left to the model.
 - **Files:** private Storage buckets, stored under the user's own folder.
-- **Location (Phase 3):** requested only when you open Find Food Near Me, or you type an address. Coordinates are not stored unless you opt in (`location_history_opt_in`). Only coordinates and a cuisine keyword are sent to Google.
+- **Location:** requested only when you tap **Use my current location** in Explore, or you type an address. Coordinates are rounded to about 100 m, used for that one request and never stored (no location history is kept). Only the location, the kind of place and filters go to Google.
 - **Your control:** export all data as JSON; delete your account, which removes every row (cascades from `auth.users`) and your files.
 - **Not medical advice:** targets are user-chosen and never changed automatically. Unsafe targets are blocked or need acknowledgement, and the app never suggests skipping meals or compensatory exercise.
 
@@ -649,11 +671,11 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - [x] USDA FoodData Central and Open Food Facts lookups
 - [x] Also added: health screening with calorie floors and a pace cap, a target calculator, allergens as hard exclusions, and a plan generator with a plan library
 
-### Phase 3: Location-based food discovery
-- [ ] Location permission on demand, or manual address/ZIP
-- [ ] Nearby restaurants, grocery stores, delis and takeout via Google Places
-- [ ] Specific menu items with estimated calories and protein, source and confidence; price, hours, distance, travel time, rating, directions and ordering links
-- [ ] Filters and replacement of a planned meal with the chosen option
+### Phase 3: Location-based food discovery ✅
+- [x] Location permission on demand, or manual address/ZIP
+- [x] Nearby restaurants, grocery stores, delis and takeout via Google Places
+- [x] Specific menu items with estimated calories and protein, source and confidence; price, hours, distance, travel time, rating, directions and ordering links
+- [x] Filters and replacement of a planned meal with the chosen option
 
 ### Phase 4: Advanced tracking
 - [ ] Interactive charts (Recharts): weight with rolling average, planned vs actual, adherence, unplanned frequency; week to year views

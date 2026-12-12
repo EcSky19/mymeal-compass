@@ -5,7 +5,7 @@
  */
 import { checkMeal, type AllergenHit } from "../nutrition/allergens";
 import { round1, sumNutrients } from "../nutrition/calc";
-import { adjustableMeals } from "../nutrition/adjust";
+import { pendingMeals } from "../nutrition/adjust";
 import type { DayState, DayMeal } from "../nutrition/engine";
 import type { Confidence, IngredientLine, MealSlot, Nutrients, NutritionSource, Targets } from "../nutrition/types";
 import { MEAL_BANK, buildLines, fitFactor, type Context } from "./meal-bank";
@@ -50,7 +50,7 @@ export interface Budget {
  */
 export function mealBudget(state: DayState, targets: Targets, meal: DayMeal): Budget {
   const planned = sumNutrients(meal.lines);
-  const remaining = adjustableMeals(state);
+  const remaining = pendingMeals(state);
   const consumed = sumNutrients(state.logs.filter((l) => !l.voided));
   const remainingKcal = remaining.reduce((a, m) => a + sumNutrients(m.lines).kcal, 0);
   const gap = targets.calories_kcal - (consumed.kcal + remainingKcal); // + room, − over

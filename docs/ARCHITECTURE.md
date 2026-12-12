@@ -13,7 +13,7 @@ MyMeal Compass is a multi-user, mobile-first PWA. Each user's **approved weekly 
 | Files | Supabase Storage, private buckets (`meal-plan-uploads`, `progress-photos`) |
 | AI | OpenAI API (structured outputs, tool calling) — server-side only |
 | Nutrition data | USDA FoodData Central, Open Food Facts (server-side lookups) |
-| Places / maps | Google Places API (New), Google Maps links (Phase 3) |
+| Places / maps | Google Places API (New), Google Maps links |
 | Charts | Recharts (Phase 4 progress views) |
 | Hosting | Vercel |
 
@@ -108,6 +108,23 @@ Assistant ──► runAssistantAI (Responses API, strict tools, ≤ 6 rounds) o
 * **Allergens** (`src/lib/nutrition/allergens.ts`): term lists with exceptions, checked against meal names and ingredient lines. Used by the generator, ranking, AI plan guard, plan flags and food parsing.
 * **Plan generator** (`src/lib/suggest/generate-plan.ts`): deterministic, seeded; builds meals from the meal bank (`src/lib/suggest/meal-bank.ts`), whose ingredients all come from the reference food table, and scales each meal to its slot share of the day.
 
+## Phase 3: Find Food Near Me
+
+```
+Explore ──► /api/places/search  (geolocation on tap, or typed address)
+              coarse(lat,lng) ≈ 100 m ──► Google Places Text Search (field mask, DISTANCE, routing summaries)
+              normalizeGooglePlace: only returned fields; unknown = null; http(s) links only
+              filterPlaces ──► typicalRecommendations (meal bank by place type, labelled "not confirmed", no price)
+        ──► /api/places/menu
+              pasted text ──► parseMenuText ──► AI estimate or reference parser   (basis: menu_estimate)
+              lookup ──► OpenAI web search, items kept only if the source host is cited or the business's own site
+              menuRecommendations: allergen guard → budget fit → published nutrition first
+        ──► replace (source "nearby") ──► meal_replacements row (place name, basis, source URL; no coordinates)
+```
+
+* No business, menu item, price or opening hour is generated. Google provides places; menus come from the user or a cited web page; typical dishes are labelled as such and never priced.
+* Without `GOOGLE_MAPS_API_KEY` Explore says it isn't set up. `PLACES_DEMO=1` (dev auth only) serves sample places whose names start with "Sample" and are flagged `demo`.
+
 ## Multi-user model
 
 Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. Shared catalog tables (`food_items`, `ingredients`) allow reading rows with `owner_id is null`. Onboarding collects goal, weights, targets, preferences and timezone, then offers: import your plan, start from the bundled sample Mediterranean plan, or build one manually.
@@ -117,7 +134,7 @@ Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. 
 * Supabase Auth sessions in HTTP-only cookies, refreshed in `src/proxy.ts`.
 * RLS on every table; private Storage buckets with per-user folder policies.
 * zod validation on every API input; per-user fixed-window rate limits (`rate_limits` table) on AI and import endpoints.
-* Location (Phase 3) is requested only when the user opens *Find Food Near Me*; coordinates are used for the request and not stored unless `location_history_opt_in`. Only coordinates and a cuisine/keyword go to Google — never health data.
+* Location is requested only when the user taps *Use my current location*; coordinates are rounded to about 100 m, used for that request and never stored. Only the location, kind of place and filters go to Google, never health data.
 * Health screening is stored in its own owner-only table and never sent to AI or third parties.
 * Data export (`GET /api/account/export`, JSON of every user table) and account deletion (`DELETE /api/account`, cascades from `auth.users`).
 
@@ -125,5 +142,5 @@ Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. 
 
 * **Phase 1 (this build):** auth, onboarding & preferences, meal plan import (PDF/DOCX/XLSX/text/manual + AI), review & approval, daily dashboard, meal tracking (eat, undo, portion & ingredient-level, skip, reschedule, move, replace from plan/favorites/manual), weekly calendar, favorites, food history, data export/deletion.
 * **Phase 2 (done):** health screening and safe-target rules, target calculator, allergens as hard exclusions, plan generator and library, natural-language and photo logging, context-aware replacements, adjustment engine with side-by-side review, assistant with tool calling and confirm-before-change, USDA and Open Food Facts lookups.
-* **Phase 3:** Find Food Near Me (Google Places), menu-item recommendations with sources and confidence.
+* **Phase 3 (done):** Find Food Near Me with Google Places, filters, travel time, hours, price and rating; menu-based and labelled typical recommendations with source and confidence; replacing a planned meal with the chosen option.
 * **Phase 4:** progress charts, grocery lists, weekly reports, notifications, barcode and photo logging.

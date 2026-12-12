@@ -6,6 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
 
 const url = process.env.TEST_DATABASE_URL;
+// Find Food Near Me uses labelled sample places in tests (never in production).
+process.env.AUTH_MODE = "dev";
+process.env.PLACES_DEMO = "1";
+delete process.env.GOOGLE_MAPS_API_KEY;
 const d = url ? describe : describe.skip;
 
 d("services on PostgreSQL", () => {
@@ -29,6 +33,7 @@ d("services on PostgreSQL", () => {
       ...(await import("@/lib/services/actions")),
       ...(await import("@/lib/services/suggestions")),
       ...(await import("@/lib/services/assistant")),
+      ...(await import("@/lib/services/nearby")),
       ...(await import("@/lib/nutrition/engine")),
       ...(await import("@/lib/db/client")),
       presets: (await import("@/data/presets")).PRESETS,
@@ -245,5 +250,38 @@ d("services on PostgreSQL", () => {
     const [row] = await admin`select source::text, extractor, status from meal_plan_imports where id = ${r.id}`;
     expect(row).toEqual({ source: "generated", extractor: "generator", status: "extracted" });
     await expect(svc.generatePlanForUser(bob, { style: "mediterranean", mode: "ai" })).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("finds nearby places for the next planned meal and replaces it with a chosen option", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    const r = await svc.findNearby(alice, {
+      location: null, query: "10001", category: "greek", radius_m: 3000, open_now: false, max_price: null, vegetarian: false,
+      min_rating: null, travel_mode: "walk", max_kcal: null, min_protein_g: null, date: today, meal_id: null,
+    });
+    expect(r.provider).toBe("demo");
+    expect(r.meal).not.toBeNull();
+    expect(r.results.length).toBeGreaterThan(0);
+    for (const x of r.results) {
+      expect(x.place.demo).toBe(true);
+      for (const rec of x.recommendations) expect(rec.basis).toBe("typical");
+    }
+    const { place } = r.results[0];
+    const menu = await svc.menuForPlace(alice, { place, text: "Chicken souvlaki with rice $15.95\nGreek salad with feta $11", lookup: false, date: today, meal_id: r.meal.id, max_kcal: null, min_protein_g: null });
+    expect(menu.method).toBe("reference");
+    expect(menu.recommendations.length).toBeGreaterThan(0);
+    await expect(svc.menuForPlace(alice, { place, text: null, lookup: true, date: today, meal_id: r.meal.id, max_kcal: null, min_protein_g: null })).rejects.toMatchObject({ status: 422 });
+
+    const rec = menu.recommendations[0];
+    const day = await svc.runDayAction(alice, today, {
+      action: "replace", meal_id: r.meal.id, source: "nearby", option_id: rec.id, name: `${rec.item_name} · ${place.name}`, lines: rec.lines,
+      nearby: { context: "restaurant", place_name: place.name, basis: rec.basis, source_url: null },
+    });
+    const repl = day.meals.find((m: { replaces_daily_meal_id: string }) => m.replaces_daily_meal_id === r.meal.id);
+    expect(repl.lines[0].kcal).toBe(rec.lines[0].kcal);
+    const [row] = await admin`select context, status, chosen_option->>'place_name' as place, replacement_daily_meal_id from meal_replacements where original_daily_meal_id = ${r.meal.id}`;
+    expect(row).toMatchObject({ context: "restaurant", status: "accepted", place: place.name, replacement_daily_meal_id: repl.id });
+    // Nothing about the location is stored anywhere.
+    const leaks = await admin`select count(*)::int as n from meal_replacements where user_id = ${alice} and (options::text ~ '40\.7' or chosen_option::text ~ '40\.7')`;
+    expect(leaks[0].n).toBe(0);
   });
 });

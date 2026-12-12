@@ -50,12 +50,19 @@ export const dayAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("replace"),
     meal_id: uuid,
-    source: z.enum(["plan", "favorite", "manual", "suggestion"]),
+    source: z.enum(["plan", "favorite", "manual", "suggestion", "nearby"]),
     name: z.string().trim().min(1).max(200),
     instructions: z.string().max(4000).nullable().optional(),
     lines: z.array(lineInput).min(1).max(60),
     suggestion_id: uuid.optional(),
-    option_id: z.string().max(80).optional(),
+    option_id: z.string().max(400).optional(),
+    /** Find Food Near Me: where the chosen option comes from (no coordinates). */
+    nearby: z.object({
+      context: z.enum(["restaurant", "grocery", "takeout"]),
+      place_name: z.string().max(200),
+      basis: z.enum(["menu_published", "menu_estimate", "typical"]),
+      source_url: z.string().url().max(2000).nullable(),
+    }).optional(),
   }),
   z.object({ action: z.literal("revert_replace"), meal_id: uuid }),
   z.object({
