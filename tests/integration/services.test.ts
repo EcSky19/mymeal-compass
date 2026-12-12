@@ -34,6 +34,10 @@ d("services on PostgreSQL", () => {
       ...(await import("@/lib/services/suggestions")),
       ...(await import("@/lib/services/assistant")),
       ...(await import("@/lib/services/nearby")),
+      ...(await import("@/lib/services/progress")),
+      ...(await import("@/lib/services/notifications")),
+      ...(await import("@/lib/services/health-sync")),
+      ...(await import("@/lib/services/grocery")),
       ...(await import("@/lib/nutrition/engine")),
       ...(await import("@/lib/db/client")),
       presets: (await import("@/data/presets")).PRESETS,
@@ -283,5 +287,102 @@ d("services on PostgreSQL", () => {
     // Nothing about the location is stored anywhere.
     const leaks = await admin`select count(*)::int as n from meal_replacements where user_id = ${alice} and (options::text ~ '40\.7' or chosen_option::text ~ '40\.7')`;
     expect(leaks[0].n).toBe(0);
+  });
+
+  it("saves daily check-ins, merging fields, and refuses future dates", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    await svc.saveCheckIn(alice, { date: today, steps: 6500, water_ml: 1500 });
+    const c = await svc.saveCheckIn(alice, { date: today, sleep_hours: 7.5, waist_cm: 98 });
+    expect(c.steps).toBe(6500);
+    expect(Number(c.sleep_hours)).toBe(7.5);
+    expect(Number(c.waist_cm)).toBe(98);
+    await expect(svc.saveCheckIn(alice, { date: "2999-01-01", steps: 1 })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("builds analytics for every range from real logs", async () => {
+    for (const range of ["week", "month", "3m", "6m", "year"]) {
+      const a = await svc.getAnalytics(alice, range);
+      expect(a.range).toBe(range);
+      expect(a.nutrition.summary.days_total).toBeGreaterThan(0);
+      expect(a.bucket).toBe(range === "week" || range === "month" ? "day" : "week");
+    }
+    const a = await svc.getAnalytics(alice, "week");
+    expect(a.nutrition.summary.days_logged).toBeGreaterThan(0);
+    expect(a.weight.series.length).toBeGreaterThan(0);
+  });
+
+  it("generates and regenerates a weekly report without AI", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    const r1 = await svc.generateWeeklyReport(alice, today, { useAI: false });
+    expect(r1.generated_by).toBe("rules");
+    expect(r1.metrics.metrics.days_logged).toBeGreaterThan(0);
+    expect(r1.narrative.length).toBeGreaterThan(0);
+    const r2 = await svc.generateWeeklyReport(alice, today, { useAI: false });
+    expect(r2.id).toBe(r1.id);
+    expect((await svc.listReports(alice)).length).toBe(1);
+    expect(await svc.listReports(bob)).toEqual([]);
+    await expect(svc.generateWeeklyReport(alice, "2999-01-04", { useAI: false })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("stores reminder choices and only reminds about meals still pending", async () => {
+    const s = await svc.getNotificationSettings(alice);
+    expect(s.prefs.push).toBe(false);
+    const prefs = { ...s.prefs, push: true, meals: { breakfast: true, lunch: true, snack: true, dinner: true }, meal_lead_minutes: 0, quiet: { start: "23:59", end: "00:00" } };
+    expect((await svc.saveNotificationPrefs(alice, prefs)).prefs.push).toBe(true);
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    const day = await svc.getDay(alice, today);
+    const pending = day.meals.find((m: { status: string; scheduled_time: string | null }) => m.status === "planned");
+    if (pending) {
+      const tz = "America/New_York";
+      const [h, mi] = (pending.scheduled_time ?? "12:30").split(":").map(Number);
+      // Build a UTC instant that is 5 minutes after the meal in New York today.
+      const guess = new Date(`${today}T${String(h).padStart(2, "0")}:${String(mi + 5).padStart(2, "0")}:00Z`);
+      const offset = guess.getTime() - new Date(guess.toLocaleString("en-US", { timeZone: tz })).getTime();
+      const at = new Date(guess.getTime() + offset);
+      const r = await svc.remindersFor(alice, prefs, tz, at);
+      expect(r.reminders.some((x: { body: string }) => x.body === pending.name)).toBe(true);
+    }
+  });
+
+  it("syncs Apple Health samples with a personal token, de-duplicating weights", async () => {
+    const { token } = await svc.createHealthToken(alice, "Test phone");
+    expect(token).toMatch(/^mmc_/);
+    const [stored] = await admin`select token_hash from health_sync_tokens where user_id = ${alice}`;
+    expect(stored.token_hash).not.toContain(token);
+    expect(await svc.userForToken(token)).toBe(alice);
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    const samples = [
+      { type: "weight", value: 208.4, unit: "lb", date: today, id: "hk-1" },
+      { type: "steps", value: 9100, date: today },
+      { type: "body_fat", value: 0.31, date: today },
+      { type: "steps", value: 5, date: "2999-01-01" },
+    ];
+    const r1 = await svc.ingestHealth(alice, samples);
+    expect(r1.saved).toMatchObject({ weight: 1, steps: 1, body_fat: 1 });
+    expect(r1.rejected).toBe(1);
+    const r2 = await svc.ingestHealth(alice, samples);
+    expect(r2.saved.weight).toBeUndefined();
+    const c = await svc.getCheckInFor(alice, today);
+    expect(c.steps).toBe(9100);
+    expect(Number(c.body_fat_pct)).toBe(31);
+    expect(Number(c.waist_cm)).toBe(98); // earlier manual value kept
+    const [tok] = await svc.listHealthTokens(alice);
+    await svc.revokeHealthToken(alice, tok.id);
+    await expect(svc.userForToken(token)).rejects.toMatchObject({ status: 401 });
+    // Bob can't revoke Alice's tokens.
+    const { token: t2 } = await svc.createHealthToken(alice, "Second");
+    const [tok2] = await svc.listHealthTokens(alice);
+    await svc.revokeHealthToken(bob, tok2.id);
+    expect(await svc.userForToken(t2)).toBe(alice);
+  });
+
+  it("keeps grocery ticks per week and per user", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    expect((await svc.getGroceryState(alice, today)).updated_at).toBeNull();
+    const s = await svc.saveGroceryState(alice, today, { checks: { "feta|g": "bought", "olive oil|ml": "home" }, people: 2 });
+    expect(s.checks).toEqual({ "feta|g": "bought", "olive oil|ml": "home" });
+    expect(s.people).toBe(2);
+    expect(s.updated_at).not.toBeNull();
+    expect((await svc.getGroceryState(bob, today)).checks).toEqual({});
   });
 });

@@ -12,6 +12,8 @@ import {
   PreferencesFields, ProfileFields, TargetsFields, preferencesPayload, prefsToForm, profilePayload, profileToForm, targetsPayload, validateTargets,
   type PreferencesForm, type ProfileForm, type TargetsForm,
 } from "./forms";
+import { NotificationSettings } from "./notifications";
+import { AppleHealthSettings } from "./apple-health";
 import { ScreeningFields, TargetHelper, assessForm, bodyFromForm, screeningToForm, targetsBlocked, type ScreeningForm } from "./safety";
 
 export function SettingsView() {
@@ -76,6 +78,8 @@ export function SettingsView() {
           <Button loading={busy === "prefs"} onClick={() => save("prefs", () => api("/api/preferences", { method: "PUT", body: preferencesPayload(prefs) }))}>Save preferences</Button>
         </CardContent>
       </Card>
+      <NotificationSettings />
+      <AppleHealthSettings />
       <Card>
         <CardHeader><CardTitle>Your data</CardTitle><CardDescription>Your nutrition and weight data is private to your account.</CardDescription></CardHeader>
         <CardContent className="flex flex-wrap gap-2">

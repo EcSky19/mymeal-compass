@@ -10,6 +10,12 @@ export const env = {
   openaiModel: process.env.OPENAI_MODEL || "gpt-5.5",
   usdaApiKey: process.env.USDA_FDC_API_KEY ?? "",
   googleMapsApiKey: process.env.GOOGLE_MAPS_API_KEY ?? "",
+  /** Web Push (VAPID). Generate with `npx web-push generate-vapid-keys`. */
+  vapidPublicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "",
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? "",
+  vapidSubject: process.env.VAPID_SUBJECT || "mailto:admin@example.com",
+  /** Shared secret for scheduled jobs (/api/cron/*). */
+  cronSecret: process.env.CRON_SECRET ?? "",
   /**
    * "supabase" (default) or "dev". Dev auth signs in with just an email and is
    * refused when NODE_ENV=production. Use it only against a local database.
@@ -27,4 +33,6 @@ export const features = {
   ai: () => Boolean(env.openaiApiKey),
   storage: () => Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),
   usda: () => Boolean(env.usdaApiKey),
+  push: () => Boolean(env.vapidPublicKey && env.vapidPrivateKey),
+  storageReady: () => Boolean(env.supabaseUrl && env.supabaseServiceRoleKey),
 };

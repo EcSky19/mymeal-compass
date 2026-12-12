@@ -129,12 +129,28 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 ### Favorites, history and progress ✅
 - **Favorite meals:** saved snapshots you can reuse to replace a meal or add one to a day.
 - **Food history:** a permanent record of what you actually ate, by day, with unplanned and partial entries marked. Changing your plan never rewrites it.
-- **Progress:** record weight (any past date), see the 7-day rolling average, total lost, distance to goal, progress bar and a trend line.
+- **Progress:** see [Progress and reports](#progress-and-reports).
+
+### Progress and reports ✅
+- **Charts** for a week, month, 3 months, 6 months or a year: weight with its 7-day rolling average and goal line, weekly change, calories eaten vs planned vs target, protein against your target range, plan adherence and unplanned entries, plus steps, exercise, water and sleep. Long ranges are grouped by week.
+- Averages count **only the days you logged**: an unlogged day is unknown, not a zero-calorie day, and doesn't lower your adherence.
+- **Daily check-in:** steps, exercise, water, sleep, waist and body fat, for any past day. **Progress photos** go to private storage and are shown with short-lived signed links.
+- **Weekly reports:** numbers computed by code (averages, days near target, protein days, adherence, weight trend, most-eaten foods), then kind, practical notes on what went well, what to look at, and ideas for next week. With OpenAI configured a short narrative is written from those numbers only; without it, a rule-based summary is used. Reports never suggest skipping meals or exercising food off, and they never change your targets.
+
+### Reminders ✅
+- Optional push notifications for each meal (at the time or 15/30 minutes before), an evening logging check-in, weigh-ins on the days you choose, a weekly grocery nudge, the weekly report and a prep-for-tomorrow heads-up, with quiet hours.
+- Off by default. Each reminder is sent at most once a day and **skipped when it no longer applies** (the meal is already logged, you've already weighed in). The wording is gentle: no "you forgot", no streaks to lose.
+- Works on Android, desktop browsers, and iPhone/iPad (iOS 16.4+) once the app is added to the Home Screen.
+
+### Barcodes, photos and Apple Health ✅
+- **Barcode scanning** in **Log unplanned meal → Barcode**: uses the camera (the browser's built-in detector, or a fallback reader on Safari and Firefox), or type the number. The product comes from Open Food Facts; pick servings or grams and log it.
+- **Food photos:** **Describe it → photo** estimates the items in a picture with AI, shows confidence, and lets you edit before saving (needs `OPENAI_API_KEY`).
+- **Apple Health:** web apps can't read HealthKit directly, so **Settings → Apple Health** creates a personal sync token for an Apple Shortcut that sends the samples you choose (weight, body fat, waist, steps, exercise minutes, water, sleep). See [docs/APPLE_HEALTH.md](docs/APPLE_HEALTH.md). On other devices, use the daily check-in.
 
 ### Grocery list ✅
 - Generated from the meals still ahead of you this week, and updated when you move, replace or edit meals.
 - Identical ingredients are combined across meals and units, grouped by aisle (meat and poultry, seafood, dairy and eggs, vegetables, fruits, grains/bread/potatoes, nuts, oils and seasonings, other).
-- Shows US and metric amounts, scales by the number of people eating, and lets you tick off items or mark them as already at home.
+- Shows US and metric amounts, scales by the number of people eating, and lets you tick off items or mark them as already at home. Ticks and the number of people are saved to your account, so the list is the same on your phone and laptop.
 
 ### Nutrition assistant ✅
 - A chat that answers from **your own data** through tools: today's meals and totals, the week, your preferences, food estimates, replacement suggestions and adjustments.
@@ -238,6 +254,9 @@ If a source doesn't give carbohydrates or fat, they are stored as `null` (not ze
 | Files | Supabase Storage (private buckets) |
 | AI | OpenAI Responses API with structured outputs (`openai` SDK, `zodTextFormat`) |
 | Documents | `unpdf` (PDF), `mammoth` (DOCX), `exceljs` (XLSX) |
+| Charts | Recharts |
+| Reminders | Web Push (`web-push`, VAPID) and the service worker |
+| Barcodes | `BarcodeDetector`, with `@zxing/browser` as a fallback |
 | Tests | Vitest (unit + integration), Playwright (end-to-end checks during development) |
 | Hosting | Vercel |
 
@@ -277,7 +296,7 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Data model
 
-Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) and [`0003_phase2.sql`](supabase/migrations/0003_phase2.sql).
+Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql), [`0003_phase2.sql`](supabase/migrations/0003_phase2.sql) and [`0004_phase4.sql`](supabase/migrations/0004_phase4.sql).
 
 | Table | Purpose |
 | --- | --- |
@@ -295,8 +314,12 @@ Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.s
 | `meal_replacements` | Suggestions offered and the option chosen |
 | `health_screening` | Private safety answers and disclaimer acceptance (never sent to AI) |
 | `meal_adjustments` | Append-only audit trail of every change |
-| `weight_measurements`, `body_measurements`, `activity_logs` | Progress tracking |
-| `grocery_lists` / `grocery_list_items` | Persisted shopping lists (Phase 4) |
+| `weight_measurements`, `body_measurements`, `activity_logs` | Progress tracking, with a `source` (`manual` or `apple_health`) |
+| `grocery_lists` | Per-week ticks (`checks`) and number of people, synced across devices |
+| `weekly_reports` | Computed metrics, observations and narrative for each week |
+| `push_subscriptions` | Browser push endpoints for the user's devices |
+| `notification_log` | One row per reminder sent (user, kind, local date), so nothing is sent twice |
+| `health_sync_tokens` | Apple Health sync tokens (only a SHA-256 hash is stored) |
 | `favorite_meals` | Self-contained meal snapshots |
 | `ai_conversations` / `ai_messages` | Assistant history, including pending actions awaiting confirmation |
 | `weekly_reports` | Deterministic metrics plus AI narrative |
@@ -340,6 +363,9 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── suggest/               meal bank, plan generator, replacement ranking + tests
 │   │   ├── assistant/             assistant tools, AI loop and rule-based fallback
 │   │   ├── places/                Google Places client, labelled dev sample data, what-to-order logic + tests
+│   │   ├── progress/              chart analytics and weekly report rules + tests
+│   │   ├── notify/                reminder preferences and scheduling + tests
+│   │   ├── health/                Apple Health sample parsing and units + tests
 │   │   ├── import/                schema, heuristic parser, text extraction + tests
 │   │   ├── ai/                    OpenAI client, plan extraction, food estimates, ideas, plan writing
 │   │   ├── services/              database services
@@ -347,7 +373,7 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── auth/, supabase/       session helpers
 │   │   └── api.ts, env.ts, dates.ts, validators.ts
 │   └── proxy.ts                   session refresh + auth redirect
-├── supabase/migrations/           0001_init.sql, 0002_storage.sql, 0003_phase2.sql
+├── supabase/migrations/           0001_init.sql, 0002_storage.sql, 0003_phase2.sql, 0004_phase4.sql
 └── tests/
     ├── fixtures/                  sample-mediterranean-plan.pdf
     └── integration/               services + RLS on real Postgres
@@ -412,6 +438,10 @@ Copy [`.env.example`](.env.example) to `.env.local` (local) or add these in your
 | `USDA_FDC_API_KEY` | No | No | USDA FoodData Central search. Without it, the built-in reference table and Open Food Facts are used. |
 | `GOOGLE_MAPS_API_KEY` | For Explore | No | Google Places API (New) for Find Food Near Me. Without it, Explore explains that it isn't set up. |
 | `PLACES_DEMO` | No | No | `1` shows clearly labelled sample places in local development (only with `AUTH_MODE=dev`, never in production). |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | For reminders | Yes | Web Push public key. Generate a pair with `npx web-push generate-vapid-keys`. |
+| `VAPID_PRIVATE_KEY` | For reminders | **No** | Web Push private key. Keep secret. |
+| `VAPID_SUBJECT` | For reminders | No | Contact for push services, e.g. `mailto:you@example.com` or your site URL. |
+| `CRON_SECRET` | For reminders and reports | **No** | Long random string. Scheduled jobs must send `Authorization: Bearer <CRON_SECRET>`. |
 
 Only `NEXT_PUBLIC_*` variables are bundled into client code. Everything else is read in [`src/lib/env.ts`](src/lib/env.ts), which imports `server-only`.
 
@@ -424,6 +454,7 @@ Only `NEXT_PUBLIC_*` variables are bundled into client code. Everything else is 
 | [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) | Enums, all tables and indexes, `updated_at` triggers, sign-up trigger (creates profile + preferences), RLS policies, grants | Supabase and local |
 | [`supabase/migrations/0002_storage.sql`](supabase/migrations/0002_storage.sql) | Private buckets `meal-plan-uploads` and `progress-photos` (10 MB limit) with per-user folder policies | Supabase only |
 | [`supabase/migrations/0003_phase2.sql`](supabase/migrations/0003_phase2.sql) | `health_screening` table (owner-only RLS), `profiles.activity_level`, `user_preferences.allergens`, the `generated` import source, `meal_plan_templates.library_id` | Supabase and local |
+| [`supabase/migrations/0004_phase4.sql`](supabase/migrations/0004_phase4.sql) | Phase 4: `source` columns on progress tables, one body measurement per day, grocery `checks`, `push_subscriptions`, `notification_log`, `health_sync_tokens` (all owner-only RLS) | Supabase and local |
 | [`scripts/local-db/supabase-stub.sql`](scripts/local-db/supabase-stub.sql) | Local stand-in for `auth.users`, `auth.uid()`, `anon`/`authenticated` roles | Local only, never on Supabase |
 
 **Applying to Supabase:** either paste each file into the SQL editor in order, or with the Supabase CLI:
@@ -433,7 +464,7 @@ supabase link --project-ref <project-ref>
 supabase db push
 ```
 
-**Changing the schema:** add a new numbered file (`0004_…sql`). Don't edit migrations that have already run in production.
+**Changing the schema:** add a new numbered file (`0005_…sql`). Don't edit migrations that have already run in production.
 
 Important constraints enforced by the database:
 - One active template per user (`one_active_template_per_user`).
@@ -446,7 +477,7 @@ Important constraints enforced by the database:
 ## Supabase setup
 
 1. **Create a project** at [supabase.com](https://supabase.com). Note the database password.
-2. **Run the migrations** (`0001_init.sql`, `0002_storage.sql`, then `0003_phase2.sql`) as described above.
+2. **Run the migrations** (`0001_init.sql`, `0002_storage.sql`, `0003_phase2.sql`, then `0004_phase4.sql`) as described above.
 3. **Authentication → Providers:** keep Email enabled. Decide whether to require email confirmation (recommended for a public app).
 4. **Authentication → URL configuration:**
    - Site URL: your production URL, for example `https://mymeal-compass.vercel.app`.
@@ -490,10 +521,24 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 5. Add the deployment URL to Supabase's Site URL and redirect URLs (see [Supabase setup](#supabase-setup)).
 6. Optional: add a custom domain in Vercel and update the Supabase URLs to match.
 
+### Scheduled jobs (reminders and weekly reports)
+
+Two endpoints do the background work. Both need `CRON_SECRET` and answer `401` without it.
+
+| Endpoint | How often | What it does |
+| --- | --- | --- |
+| `GET /api/cron/notifications` | Every 15 minutes | Sends the reminders that are due in each user's own time zone (needs the VAPID keys) |
+| `GET /api/cron/reports` | Once a week, e.g. Monday 06:00 UTC | Prepares last week's report for everyone who logged food |
+
+- **Vercel Pro:** add a `vercel.json` with `"crons": [{ "path": "/api/cron/notifications", "schedule": "*/15 * * * *" }, { "path": "/api/cron/reports", "schedule": "0 6 * * 1" }]`. Vercel sends `CRON_SECRET` automatically.
+- **Vercel Hobby** only runs crons once a day, which is enough for reports but not reminders. Use any external scheduler (cron-job.org, GitHub Actions, a server's crontab) to call the notifications URL every 15 minutes with the header `Authorization: Bearer <CRON_SECRET>`.
+- Without a scheduler the app still works: reports can be prepared from the Reports page, and reminders just don't fire.
+
 **Checklist before sharing publicly**
 - [ ] `AUTH_MODE` is **not** set in production.
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` is set only as a server environment variable.
-- [ ] All three migrations have run.
+- [ ] All four migrations have run.
+- [ ] If you want reminders: VAPID keys, `CRON_SECRET` and a 15-minute scheduler are set up.
 - [ ] Email confirmation and redirect URLs are configured.
 - [ ] Sign up with a test account and complete onboarding end to end.
 
@@ -590,7 +635,19 @@ curl -X POST https://<host>/api/day/2026-12-12/actions \
 | `GET` | `/api/history?from=&to=` | Logged food and daily totals for a date range |
 | `POST` | `/api/log/parse` | `{ text?, image_data_url? }` → items with estimates, confidence and allergen warnings |
 | `GET` | `/api/foods/search?q=` | Reference, USDA and Open Food Facts results |
-| `GET` | `/api/foods/barcode/{code}` | Open Food Facts product lookup |
+| `GET` | `/api/foods/barcode/{code}` | Open Food Facts product lookup (`404` not found, `503` service unreachable) |
+| `GET` | `/api/progress?range=week\|month\|3m\|6m\|year` | Chart series and summaries (weight, nutrition, adherence, activity, body) |
+| `GET`/`PUT` | `/api/progress/checkin?date=` | Daily check-in: steps, exercise, water, sleep, waist, body fat, notes. Fields you leave out are kept |
+| `GET`/`POST` | `/api/progress/photos` | Signed links to progress photos / upload one (multipart, 8 MB, JPEG/PNG/WebP/HEIC) |
+| `GET`/`POST` | `/api/reports` | List weekly reports / `{ week }` prepare or refresh one |
+| `GET`/`PUT` | `/api/notifications` | Reminder settings, subscribed device count, whether push is available |
+| `POST`/`DELETE` | `/api/push/subscribe` | Register this browser's push subscription / remove it |
+| `POST` | `/api/push/test` | Send a test notification to your devices |
+| `GET`/`PUT` | `/api/grocery/{week}` | Ticks and number of people for a week's list |
+| `GET`/`POST` | `/api/integrations/health/tokens` | List / create an Apple Health sync token (shown once) |
+| `DELETE` | `/api/integrations/health/tokens/{id}` | Revoke a token |
+| `POST` | `/api/integrations/health` | `Authorization: Bearer <token>`, `{ samples: [{ type, value, unit?, date, id? }] }` (max 500, 60 calls/hour). See [docs/APPLE_HEALTH.md](docs/APPLE_HEALTH.md) |
+| `GET` | `/api/cron/notifications`, `/api/cron/reports` | Scheduled jobs (`Authorization: Bearer <CRON_SECRET>`) |
 | `GET`/`POST` | `/api/assistant` | Load a conversation / send a message |
 | `GET` | `/api/places/status` | Whether Places is configured (`google`, `demo` or `off`) and whether AI menu lookup is available |
 | `POST` | `/api/places/search` | `{ location?: {lat,lng}, query?, category, radius_m, travel_mode, open_now, max_price, min_rating, vegetarian, max_kcal, min_protein_g, date?, meal_id? }` → places with typical options sized to the meal |
@@ -611,7 +668,7 @@ DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run db:local
 TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integration
 ```
 
-**Unit tests (107)** cover:
+**Unit tests (130)** cover:
 - Portion parsing (fractions, ranges, plurals) and unit conversion.
 - Nutrient sums, unknown macros, and portion scaling: 5 oz planned, 3 oz eaten → calories and protein recalculated; grams vs ounces; larger portions.
 - Meal completion: full, partial, deselected ingredients, larger-than-planned, nothing eaten.
@@ -627,11 +684,15 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integratio
 - Plain-language parsing ("two slices of pepperoni pizza and a small Coke", "half a cup of rice", "150g grilled chicken").
 - The plan generator for every style: within 10 % of target, no allergens or off-diet foods, no back-to-back repeats.
 - Replacement ranking: at least 3 options in every context, allergen filtering, budget scaling.
+- Progress analytics: last weigh-in per day, the 7-day rolling average, week-over-week change, averages and adherence over logged days only, weekly buckets for long ranges, loss and progress toward goal.
+- Weekly reports: metrics, kind wording with no blame words, no suggestions to skip meals or exercise, an empty week, and gentle mode.
+- Reminders: off by default, timing and lead time, skipping meals already logged and reminders already sent, weigh-in days, quiet hours across midnight, gentle wording, and local time in the user's zone.
+- Apple Health samples: date formats from Shortcuts, unit conversion (lb, inches, litres, minutes, fractions for body fat), implausible and future values rejected.
 - Find Food Near Me: distance, coordinate rounding, travel estimates, filters, Google response normalisation (unknown fields stay empty, unsafe links dropped), typical dishes labelled as not confirmed and never priced, menu ranking with published nutrition first, pasted-menu parsing, ordering tips, and the AI menu lookup dropping items without a cited source.
 
-**Integration tests (12)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, RLS isolation, refusing unsafe onboarding targets, describe-and-log followed by adjusting the day (once), choosing a suggested replacement, assistant proposals that change nothing until confirmed (and only once, and only by their owner), generating a plan into the review queue, and Find Food Near Me end to end (search, pasted menu, replacing a meal, and checking that no location is stored).
+**Integration tests (18)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, RLS isolation, refusing unsafe onboarding targets, describe-and-log followed by adjusting the day (once), choosing a suggested replacement, assistant proposals that change nothing until confirmed (and only once, and only by their owner), generating a plan into the review queue, Find Food Near Me end to end (search, pasted menu, replacing a meal, and checking that no location is stored), daily check-ins merging fields, analytics for every range, preparing and refreshing a weekly report, reminder settings with a meal reminder from the real day, Apple Health sync with a hashed token (de-duplicated weights, revoking, another user can't revoke), and grocery ticks per user.
 
-During development the app was also exercised end to end in Chrome (16 Phase 1 flows, 13 Phase 2 flows: screening, target helper, allergy picker, plan library → review → approve, describe-it logging, adjust sheet, restaurant suggestions, assistant confirm, settings; and 8 Phase 3 flows with sample places: open from a meal card, current location, categories and filters, ZIP search, paste a menu, replace the meal, see it on Today, assistant pointer) with no console errors.
+During development the app was also exercised end to end in Chrome (16 Phase 1 flows, 13 Phase 2 flows: screening, target helper, allergy picker, plan library → review → approve, describe-it logging, adjust sheet, restaurant suggestions, assistant confirm, settings; 8 Phase 3 flows with sample places: open from a meal card, current location, categories and filters, ZIP search, paste a menu, replace the meal, see it on Today, assistant pointer; and 11 Phase 4 flows: every chart range, check-in, weekly report, reminder settings, Apple Health token and a Shortcut-style upload, grocery ticks syncing to a second browser, barcode entry) with no console errors other than the expected Open Food Facts error in the offline sandbox.
 
 ---
 
@@ -646,7 +707,9 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - **Allergies:** enforced by code on every AI and non-AI suggestion, not left to the model.
 - **Files:** private Storage buckets, stored under the user's own folder.
 - **Location:** requested only when you tap **Use my current location** in Explore, or you type an address. Coordinates are rounded to about 100 m, used for that one request and never stored (no location history is kept). Only the location, the kind of place and filters go to Google.
-- **Your control:** export all data as JSON; delete your account, which removes every row (cascades from `auth.users`) and your files.
+- **Reminders:** off until you turn them on; each is recorded once so it's never repeated; push payloads contain only the reminder text (a meal name at most), never weights or numbers.
+- **Apple Health:** nothing is read unless you build the Shortcut; tokens are random, stored only as SHA-256 hashes, limited to 5 active and 60 uploads an hour, and revocable. Samples are range-checked and future dates are rejected.
+- **Your control:** export all data as JSON (including reports, reminder history, device and token records without their secrets); delete your account, which removes every row (cascades from `auth.users`) and your files.
 - **Not medical advice:** targets are user-chosen and never changed automatically. Unsafe targets are blocked or need acknowledgement, and the app never suggests skipping meals or compensatory exercise.
 
 ---
@@ -677,14 +740,14 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - [x] Specific menu items with estimated calories and protein, source and confidence; price, hours, distance, travel time, rating, directions and ordering links
 - [x] Filters and replacement of a planned meal with the chosen option
 
-### Phase 4: Advanced tracking
-- [ ] Interactive charts (Recharts): weight with rolling average, planned vs actual, adherence, unplanned frequency; week to year views
-- [ ] Waist, body fat, steps, exercise, water, sleep, progress photos
-- [ ] Persisted grocery lists synced across devices
-- [ ] Weekly AI progress reports
-- [ ] Configurable, non-judgmental notifications
-- [ ] Barcode scanning and food photo analysis
-- [ ] Apple Health integration where supported
+### Phase 4: Advanced tracking ✅
+- [x] Interactive charts (Recharts): weight with rolling average, weekly change, planned vs actual, protein, adherence, unplanned frequency, activity; week to year views
+- [x] Waist, body fat, steps, exercise, water, sleep, progress photos
+- [x] Grocery list ticks synced across devices
+- [x] Weekly progress reports (computed by code, narrative by AI when configured)
+- [x] Configurable, non-judgmental push reminders with quiet hours
+- [x] Barcode scanning (camera or typed) and food photo analysis
+- [x] Apple Health via a personal Shortcut token
 
 ---
 
@@ -700,6 +763,9 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 | "We couldn't find a meal plan layout we recognise" | Paste the plan as text with one ingredient per line (`- 5 oz grilled salmon (290 kcal, 31.5 g protein)`), enter it manually, or set `OPENAI_API_KEY`. |
 | Image import asks for AI | Image reading needs `OPENAI_API_KEY`. |
 | Uploads aren't stored in Supabase Storage | Set `SUPABASE_SERVICE_ROLE_KEY` and run `0002_storage.sql`. Import still works without it; the file just isn't kept. |
+| "Push notifications aren't configured" | Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`, then redeploy. |
+| Reminders never arrive | Check a scheduler calls `/api/cron/notifications` every 15 minutes with `CRON_SECRET`, that the device is subscribed (Settings → Notifications → Send a test), and on iPhone that the app was opened from the Home Screen. |
+| Barcode camera doesn't open | The camera needs HTTPS (or localhost) and permission. Type the digits instead. |
 | Today shows no meals | Activate a plan under **My meal plans**, or import one. Check that the plan has meals for that weekday. |
 
 ---

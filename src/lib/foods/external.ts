@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "../env";
+import { HttpError } from "../api";
 import type { Confidence, GroceryCategory, NutritionSource } from "../nutrition/types";
 import { categorizeIngredient } from "../nutrition/categorize";
 import { searchReference, type ReferenceFood } from "./reference";
@@ -108,9 +109,18 @@ export function parseOffProduct(p: OffProduct): FoodResult | null {
 
 const OFF_FIELDS = "code,product_name,brands,serving_quantity,serving_size,nutriments";
 
+/** null = not in Open Food Facts; throws 503 when the service can't be reached. */
 export async function lookupBarcode(code: string): Promise<FoodResult | null> {
   if (!/^\d{6,14}$/.test(code)) return null;
-  const data = (await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`)) as { status?: number; product?: OffProduct } | null;
+  let res: Response;
+  try {
+    res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+  } catch {
+    throw new HttpError(503, "Open Food Facts couldn't be reached just now. Try again in a moment, or enter the values from the label.", "lookup_unavailable");
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new HttpError(503, "Open Food Facts couldn't be reached just now. Try again in a moment, or enter the values from the label.", "lookup_unavailable");
+  const data = (await res.json().catch(() => null)) as { status?: number; product?: OffProduct } | null;
   if (!data?.product) return null;
   return parseOffProduct({ ...data.product, code });
 }

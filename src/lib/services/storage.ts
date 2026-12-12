@@ -26,3 +26,11 @@ export async function deleteUserFiles(userId: string) {
     if (data?.length) await admin.storage.from(bucket).remove(data.map((f) => `${userId}/${f.name}`));
   }
 }
+
+/** Short-lived signed URL for a private file the user owns (path starts with their id). */
+export async function signedUrl(bucket: string, userId: string, path: string, seconds = 3600) {
+  if (!env.supabaseUrl || !env.supabaseServiceRoleKey || !path.startsWith(`${userId}/`)) return null;
+  const admin = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, { auth: { persistSession: false } });
+  const { data } = await admin.storage.from(bucket).createSignedUrl(path, seconds);
+  return data?.signedUrl ?? null;
+}

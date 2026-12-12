@@ -20,6 +20,10 @@ export async function exportUserData(userId: string) {
       out[t] = await tx.unsafe(`select * from ${t} where user_id = $1`, [userId]);
     }
     out.food_items = await tx`select * from food_items where owner_id = ${userId}`;
+    out.notification_log = await tx`select * from notification_log where user_id = ${userId}`;
+    // Device and token records without their secrets.
+    out.push_subscriptions = await tx`select id, user_agent, created_at, last_success_at from push_subscriptions where user_id = ${userId}`;
+    out.health_sync_tokens = await tx`select id, label, created_at, last_used_at, revoked_at from health_sync_tokens where user_id = ${userId}`;
     return out;
   });
 }

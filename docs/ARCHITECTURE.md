@@ -14,7 +14,9 @@ MyMeal Compass is a multi-user, mobile-first PWA. Each user's **approved weekly 
 | AI | OpenAI API (structured outputs, tool calling) — server-side only |
 | Nutrition data | USDA FoodData Central, Open Food Facts (server-side lookups) |
 | Places / maps | Google Places API (New), Google Maps links |
-| Charts | Recharts (Phase 4 progress views) |
+| Charts | Recharts (progress views) |
+| Push | Web Push with VAPID (`web-push`), service worker `push` handler |
+| Barcodes | Browser `BarcodeDetector`, falling back to `@zxing/browser` |
 | Hosting | Vercel |
 
 ## Layers
@@ -125,6 +127,28 @@ Explore ──► /api/places/search  (geolocation on tap, or typed address)
 * No business, menu item, price or opening hour is generated. Google provides places; menus come from the user or a cited web page; typical dishes are labelled as such and never priced.
 * Without `GOOGLE_MAPS_API_KEY` Explore says it isn't set up. `PLACES_DEMO=1` (dev auth only) serves sample places whose names start with "Sample" and are flagged `demo`.
 
+## Phase 4: progress, reports, reminders, health
+
+```
+Progress ──► /api/progress?range   dayStats (SQL per daily plan) ──► analytics.ts (pure)
+               rollingWeights: last weigh-in per day, trailing 7-day mean
+               summarize / nutritionSeries: averages over logged days only; weekly buckets for 3m+
+Reports  ──► generateWeeklyReport  buildMetrics ──► buildObservations (rules, kind wording)
+               ──► optional AI narrative from those numbers + ai_rules only ──► weekly_reports (upsert)
+Cron     ──► /api/cron/notifications (every 15 min, Bearer CRON_SECRET)
+               per user: nowIn(timezone) ──► remindersFor(real day) ──► dueReminders (pure)
+               claim row in notification_log (user, kind, local_date) ──► web-push ──► sw.js
+           /api/cron/reports (weekly)
+Shortcut ──► /api/integrations/health (Bearer mmc_… token, sha256 lookup, 60/h)
+               normalizeSamples (units, ranges, user's zone) ──► weights (dedupe by external_id),
+               activity_logs / body_measurements (per-day upsert, source = apple_health)
+```
+
+* Numbers in charts and reports are deterministic; AI only writes prose from the computed metrics and never sees screening answers, account details or raw logs.
+* Targets are never changed by any Phase 4 code path.
+* Reminders are claimed before sending, so overlapping cron runs can't double-send; stale push endpoints (404/410) are deleted.
+* Grocery ticks are stored per week in `grocery_lists.checks`; the list itself is still computed from the plan.
+
 ## Multi-user model
 
 Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. Shared catalog tables (`food_items`, `ingredients`) allow reading rows with `owner_id is null`. Onboarding collects goal, weights, targets, preferences and timezone, then offers: import your plan, start from the bundled sample Mediterranean plan, or build one manually.
@@ -143,4 +167,4 @@ Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. 
 * **Phase 1 (this build):** auth, onboarding & preferences, meal plan import (PDF/DOCX/XLSX/text/manual + AI), review & approval, daily dashboard, meal tracking (eat, undo, portion & ingredient-level, skip, reschedule, move, replace from plan/favorites/manual), weekly calendar, favorites, food history, data export/deletion.
 * **Phase 2 (done):** health screening and safe-target rules, target calculator, allergens as hard exclusions, plan generator and library, natural-language and photo logging, context-aware replacements, adjustment engine with side-by-side review, assistant with tool calling and confirm-before-change, USDA and Open Food Facts lookups.
 * **Phase 3 (done):** Find Food Near Me with Google Places, filters, travel time, hours, price and rating; menu-based and labelled typical recommendations with source and confidence; replacing a planned meal with the chosen option.
-* **Phase 4:** progress charts, grocery lists, weekly reports, notifications, barcode and photo logging.
+* **Phase 4 (done):** progress charts with rolling averages and week-to-year ranges, check-ins and progress photos, weekly reports, configurable push reminders, barcode scanning, photo logging, Apple Health via Shortcuts, grocery ticks synced across devices.

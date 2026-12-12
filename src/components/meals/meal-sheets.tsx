@@ -14,6 +14,7 @@ import { kcal } from "@/lib/utils";
 import { checkMeal } from "@/lib/nutrition/allergens";
 import { useMe } from "@/components/app/me-context";
 import { DescribeFood, SuggestionsTab, type LoggedItem } from "./ai-sheets";
+import { BarcodeFood } from "./barcode-food";
 
 type Line = DayMealDTO["lines"][number];
 
@@ -451,7 +452,7 @@ export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
   meals: DayMealDTO[]; open: boolean; onOpenChange: (o: boolean) => void; busy: boolean;
   onSubmit: (v: UnplannedSubmit) => void;
 }) {
-  const [mode, setMode] = useState<"describe" | "numbers">("describe");
+  const [mode, setMode] = useState<"describe" | "barcode" | "numbers">("describe");
   const [described, setDescribed] = useState<{ description: string; items: LoggedItem[] } | null>(null);
   const [description, setDescription] = useState("");
   const [k, setK] = useState("");
@@ -460,9 +461,9 @@ export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
   const [f, setF] = useState("");
   const [replaces, setReplaces] = useState("");
   const replaceable = meals.filter((m) => m.status === "planned");
-  const valid = mode === "describe" ? Boolean(described) : description.trim() && num(k) != null && num(k)! >= 0 && num(p) != null && num(p)! >= 0;
+  const valid = mode !== "numbers" ? Boolean(described) : description.trim() && num(k) != null && num(k)! >= 0 && num(p) != null && num(p)! >= 0;
   const submit = () => {
-    if (mode === "describe" && described) {
+    if (mode !== "numbers" && described) {
       const t = described.items.reduce((a, i) => ({ kcal: a.kcal + i.kcal, protein_g: a.protein_g + i.protein_g }), { kcal: 0, protein_g: 0 });
       onSubmit({ description: described.description.slice(0, 500), kcal: t.kcal, protein_g: t.protein_g, carbs_g: null, fat_g: null, replaces_meal_id: replaces || null, items: described.items });
     } else {
@@ -484,13 +485,13 @@ export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
     >
       <div className="space-y-4">
         <div className="flex gap-1 rounded-full bg-surface-2 p-1 text-sm">
-          {(["describe", "numbers"] as const).map((t) => (
-            <button key={t} onClick={() => setMode(t)} className={`flex-1 rounded-full px-3 py-1.5 font-medium ${mode === t ? "bg-surface shadow-sm" : "text-muted"}`}>
-              {t === "describe" ? "Describe it" : "Enter numbers"}
+          {(["describe", "barcode", "numbers"] as const).map((t) => (
+            <button key={t} onClick={() => { setMode(t); setDescribed(null); }} className={`flex-1 rounded-full px-3 py-1.5 font-medium ${mode === t ? "bg-surface shadow-sm" : "text-muted"}`}>
+              {t === "describe" ? "Describe it" : t === "barcode" ? "Barcode" : "Enter numbers"}
             </button>
           ))}
         </div>
-        {mode === "describe" ? <DescribeFood onReady={setDescribed} /> : (
+        {mode === "describe" ? <DescribeFood onReady={setDescribed} /> : mode === "barcode" ? <BarcodeFood onReady={setDescribed} /> : (
           <>
             <Field label="What did you eat?">
               <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Chicken gyro from the food truck" className="min-h-16" />
