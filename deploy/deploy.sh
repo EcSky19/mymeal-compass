@@ -3,6 +3,7 @@
 #
 #   ./deploy/deploy.sh init [domain]      create deploy/.env with generated secrets, check the server
 #   ./deploy/deploy.sh nginx              install the Nginx site for the domain, then run certbot
+#   ./deploy/deploy.sh check              show the deployed commit and test that sign-in redirects use your domain
 #   ./deploy/deploy.sh migrate [file]     apply pending database migrations (or one file)
 #   ./deploy/deploy.sh migrate --mark <file>   record a file you already ran in the Supabase SQL editor
 #   ./deploy/deploy.sh                    pull the latest code, rebuild, restart, wait until healthy
@@ -81,6 +82,14 @@ wait_healthy() {
   die "The app didn't become healthy. Check DATABASE_URL and the Supabase keys in deploy/.env."
 }
 
+# Sign-in links must come back to the public domain, never the container's own 0.0.0.0:3000.
+check_redirects() {
+  local port domain loc; port=$(get APP_PORT); port=${port:-3710}; domain=$(get APP_DOMAIN)
+  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -H "Host: $domain" -H "X-Forwarded-Host: $domain" -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port/auth/callback?code=check" || true)
+  if [[ $loc == "https://$domain/"* ]]; then say "Sign-in redirects OK: $loc"
+  else warn "Sign-in redirect goes to '$loc' instead of https://$domain/. Check that the latest code is deployed (./deploy/deploy.sh)."; fi
+}
+
 cmd=${1:-up}
 case $cmd in
   init)
@@ -145,13 +154,15 @@ case $cmd in
     dc up -d --remove-orphans
     wait_healthy
     docker image prune -f >/dev/null
-    say "Deployed: https://$(get APP_DOMAIN)"
+    check_redirects
+    say "Deployed $(git -C .. log -1 --format='%h %s' 2>/dev/null): https://$(get APP_DOMAIN)"
     ;;
+  check)    need_env; say "Code: $(git -C .. log -1 --format='%h %s' 2>/dev/null)"; check_redirects ;;
   backup)   need_env; dc exec scheduler sh -c '. /etc/mmc.env; backup.sh' ;;
   run-job)  need_env; dc exec scheduler sh -c ". /etc/mmc.env; job.sh ${2:?notifications or reports}" ;;
   status)   dc ps ;;
   logs)     dc logs -f --tail=100 ${2:-} ;;
   restart)  dc restart; wait_healthy ;;
   stop)     dc down ;;
-  *)        sed -n '2,14p' "$SELF"; exit 1 ;;
+  *)        sed -n '2,15p' "$SELF"; exit 1 ;;
 esac
