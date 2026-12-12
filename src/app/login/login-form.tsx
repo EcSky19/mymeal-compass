@@ -30,6 +30,8 @@ function ProviderIcon({ provider }: { provider: OAuthProvider }) {
 const ERRORS: Record<string, string> = {
   link: "That sign-in link has expired. Please try again.",
   oauth: "Sign-in with that account didn't finish. Please try again, or use your email.",
+  browser: "That link opened in a different browser from the one you signed up in. If you were confirming your email, it's confirmed now: sign in below with your password.",
+  expired: "That link has expired or was already used. Sign in below, or email yourself a new link.",
 };
 
 /** Turns Supabase auth errors into plain messages. Unknown errors keep Supabase's own text. */

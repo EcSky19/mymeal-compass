@@ -876,6 +876,8 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 | `AUTH_MODE=dev is not allowed in production` | Remove `AUTH_MODE` from production environment variables. |
 | `prepared statement … already exists` on Supabase | Use the transaction pooler URL (port 6543). The client already disables prepared statements. |
 | Magic link opens "That sign-in link has expired" | Add `https://<domain>/auth/callback` to Supabase redirect URLs, and open the link in the same browser. |
+| Email link says it opened in a different browser | Links normally only sign you in in the browser that asked for them (the email is still confirmed). To make them work anywhere, in Supabase **Authentication → Emails**, change the link in **Confirm signup** and **Magic link** to `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email`. |
+| Redirects go to `0.0.0.0:3000` | Set `SITE_URL` to your public URL. The Docker setup sets it from `APP_DOMAIN`. |
 | "We couldn't find a meal plan layout we recognise" | Paste the plan as text with one ingredient per line (`- 5 oz grilled salmon (290 kcal, 31.5 g protein)`), enter it manually, or set `ANTHROPIC_API_KEY`. |
 | Image import asks for AI | Image reading needs `ANTHROPIC_API_KEY`. |
 | Uploads aren't stored in Supabase Storage | Set `SUPABASE_SERVICE_ROLE_KEY` and run `0002_storage.sql`. Import still works without it; the file just isn't kept. |

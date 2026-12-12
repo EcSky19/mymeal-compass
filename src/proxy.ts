@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { publicOrigin } from "@/lib/origin";
 
 const PUBLIC = ["/login", "/privacy", "/auth", "/api/auth", "/manifest.webmanifest", "/sw.js", "/offline"];
 
@@ -28,8 +29,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!signedIn && !isPublic && !pathname.startsWith("/api/")) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    const url = new URL("/login", publicOrigin(request.headers, request.url));
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
     return NextResponse.redirect(url);
   }
