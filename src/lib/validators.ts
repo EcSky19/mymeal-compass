@@ -50,10 +50,12 @@ export const dayAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("replace"),
     meal_id: uuid,
-    source: z.enum(["plan", "favorite", "manual"]),
+    source: z.enum(["plan", "favorite", "manual", "suggestion"]),
     name: z.string().trim().min(1).max(200),
     instructions: z.string().max(4000).nullable().optional(),
     lines: z.array(lineInput).min(1).max(60),
+    suggestion_id: uuid.optional(),
+    option_id: z.string().max(80).optional(),
   }),
   z.object({ action: z.literal("revert_replace"), meal_id: uuid }),
   z.object({
@@ -64,8 +66,10 @@ export const dayAction = z.discriminatedUnion("action", [
     carbs_g: z.number().min(0).max(1000).nullable(),
     fat_g: z.number().min(0).max(1000).nullable(),
     replaces_meal_id: uuid.nullable().optional(),
+    items: z.array(lineInput.omit({ id: true })).max(30).optional(),
   }),
   z.object({ action: z.literal("void_log"), log_id: uuid }),
+  z.object({ action: z.literal("adjust_day"), meal_ids: z.array(uuid).min(1).max(12) }),
 ]);
 export type DayAction = z.infer<typeof dayAction>;
 

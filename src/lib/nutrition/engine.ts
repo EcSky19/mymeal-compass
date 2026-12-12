@@ -5,7 +5,7 @@
  * returned `changes`. Keeping the rules here (not in SQL) makes them unit-testable and
  * guarantees the UI, API and tests agree on what "complete", "undo" or "replace" mean.
  */
-import { consumeMeal, EPS, plannedTotals, type ConsumedItem } from "./calc";
+import { consumeMeal, EPS, plannedTotals, roundNutrients, sumNutrients, type ConsumedItem } from "./calc";
 import type { IngredientConsumption, IngredientLine, MealSlot, MealStatus, Nutrients, NutritionSource, Confidence } from "./types";
 
 export interface DayMeal {
@@ -20,6 +20,8 @@ export interface DayMeal {
   origin: "template" | "replacement" | "unplanned" | "moved" | "manual";
   replaces_daily_meal_id: string | null;
   lines: IngredientLine[];
+  /** Already resized once today by the adjustment engine; it won't be shrunk again. */
+  adjusted?: boolean;
 }
 
 export interface ConsumptionLog extends Nutrients {
@@ -272,11 +274,16 @@ export interface UnplannedInput extends Nutrients {
   replaces_meal_id?: string | null;
   nutrition_source: NutritionSource;
   confidence: Confidence;
+  /** Itemised food (from natural-language logging). When given, totals are recomputed from it. */
+  items?: Omit<IngredientLine, "id">[];
 }
 
 /** Log food that was not in the plan, either in addition to or instead of a planned meal. */
 export function logUnplanned(state: DayState, input: UnplannedInput, newId: IdFn = defaultId): TransitionResult {
   if (!input.description.trim()) throw new EngineError("Describe what you ate", "invalid");
+  if (input.items?.length) {
+    input = { ...input, ...roundNutrients(sumNutrients(input.items)) };
+  }
   if (input.kcal < 0 || input.protein_g < 0) throw new EngineError("Values cannot be negative", "invalid");
   const changes = emptyChanges();
   const meals = state.meals;
@@ -287,7 +294,7 @@ export function logUnplanned(state: DayState, input: UnplannedInput, newId: IdFn
       input.replaces_meal_id,
       {
         name: input.description,
-        lines: [
+        lines: input.items?.length ? input.items : [
           {
             name: input.description,
             quantity: 1,
@@ -317,7 +324,18 @@ export function logUnplanned(state: DayState, input: UnplannedInput, newId: IdFn
     daily_meal_id: null,
     description: input.description,
     is_unplanned: true,
-    items: [],
+    items: (input.items ?? []).map((l) => ({
+      ingredient_id: null,
+      name: l.name,
+      planned_quantity: l.quantity,
+      consumed_quantity: l.quantity,
+      unit: l.unit,
+      ratio: 1,
+      kcal: l.kcal,
+      protein_g: l.protein_g,
+      carbs_g: l.carbs_g,
+      fat_g: l.fat_g,
+    })),
     kcal: input.kcal,
     protein_g: input.protein_g,
     carbs_g: input.carbs_g,

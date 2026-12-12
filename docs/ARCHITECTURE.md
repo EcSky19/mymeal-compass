@@ -1,6 +1,6 @@
 # MyMeal Compass — Architecture
 
-MyMeal Compass is a multi-user, mobile-first PWA. Each user's **approved weekly meal plan** is the foundation; the app tracks what they actually eat against it and (from Phase 2) adapts the rest of the day.
+MyMeal Compass is a multi-user, mobile-first PWA. Each user's **approved weekly meal plan** is the foundation; the app tracks what they actually eat against it and adapts the rest of the day when it doesn't go to plan.
 
 ## Stack
 
@@ -81,6 +81,33 @@ Derived by `deriveStatus()` in `src/lib/nutrition/engine.ts`.
 4. Validation (`validatePlan`): recomputes meal and day totals from ingredients, compares them with the totals printed in the document, checks Atwater consistency when macros are present, and flags missing values. Imported values stay labelled *imported*; filled gaps are *estimated*.
 5. Review screen → user edits → **Approve** creates the template (optionally activates it). Multiple templates can be saved, duplicated and re-activated.
 
+## Phase 2: suggestions and the assistant
+
+```
+Text / photo ──► parseFood ──► AI estimate (if configured) or reference parser
+                                  │ items matching a reference food are re-totalled per gram
+                                  ▼
+                         allergen check ──► review in the sheet ──► log_unplanned { items }
+
+Replace meal ──► suggestReplacements(context, note)
+                   candidates: plan meals (same slot) + favorites + meal bank + AI ideas
+                   ──► rankCandidates: allergen/exclusion guard → budget scaling (75–125 %) → fit → ≥ 3 options
+                   ──► meal_replacements (proposed → accepted on replace)
+
+Day changed ──► proposeAdjustment (pure)        applyAdjustment ──► editPlannedMeal per meal, audit "adjust"
+                  flexible foods first, protein ≥ 85 %, flex ≥ policy minimum, never below the calorie floor,
+                  meals already adjusted today are not shrunk again
+
+Assistant ──► runAssistantAI (Responses API, strict tools, ≤ 6 rounds) or runAssistantRules
+                read tools: get_day, get_week, get_preferences, estimate_food, suggest_*
+                propose_* tools only validate and store a pending action on the message
+              decideAction: claim under row lock (pending → done/dismissed) → runDayAction
+```
+
+* **Safety policy** (`src/lib/nutrition/safety.ts`): `assessTargets` blocks under-18 users and below-floor targets (unless supervised) and asks for acknowledgement for fast loss and condition-specific warnings. `suggestionPolicy` turns the private screening into numbers (calorie floor, minimum portion factor, whether proactive nudges are shown) and condition-neutral `ai_rules`. Only `ai_rules` reach a prompt.
+* **Allergens** (`src/lib/nutrition/allergens.ts`): term lists with exceptions, checked against meal names and ingredient lines. Used by the generator, ranking, AI plan guard, plan flags and food parsing.
+* **Plan generator** (`src/lib/suggest/generate-plan.ts`): deterministic, seeded; builds meals from the meal bank (`src/lib/suggest/meal-bank.ts`), whose ingredients all come from the reference food table, and scales each meal to its slot share of the day.
+
 ## Multi-user model
 
 Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. Shared catalog tables (`food_items`, `ingredients`) allow reading rows with `owner_id is null`. Onboarding collects goal, weights, targets, preferences and timezone, then offers: import your plan, start from the bundled sample Mediterranean plan, or build one manually.
@@ -91,11 +118,12 @@ Every user-owned table has `user_id` with an RLS policy `user_id = auth.uid()`. 
 * RLS on every table; private Storage buckets with per-user folder policies.
 * zod validation on every API input; per-user fixed-window rate limits (`rate_limits` table) on AI and import endpoints.
 * Location (Phase 3) is requested only when the user opens *Find Food Near Me*; coordinates are used for the request and not stored unless `location_history_opt_in`. Only coordinates and a cuisine/keyword go to Google — never health data.
+* Health screening is stored in its own owner-only table and never sent to AI or third parties.
 * Data export (`GET /api/account/export`, JSON of every user table) and account deletion (`DELETE /api/account`, cascades from `auth.users`).
 
 ## Roadmap status
 
 * **Phase 1 (this build):** auth, onboarding & preferences, meal plan import (PDF/DOCX/XLSX/text/manual + AI), review & approval, daily dashboard, meal tracking (eat, undo, portion & ingredient-level, skip, reschedule, move, replace from plan/favorites/manual), weekly calendar, favorites, food history, data export/deletion.
-* **Phase 2:** natural-language logging, unplanned meals, AI replacements, adjustment engine with side-by-side review, assistant with tool calling.
+* **Phase 2 (done):** health screening and safe-target rules, target calculator, allergens as hard exclusions, plan generator and library, natural-language and photo logging, context-aware replacements, adjustment engine with side-by-side review, assistant with tool calling and confirm-before-change, USDA and Open Food Facts lookups.
 * **Phase 3:** Find Food Near Me (Google Places), menu-item recommendations with sources and confidence.
 * **Phase 4:** progress charts, grocery lists, weekly reports, notifications, barcode and photo logging.

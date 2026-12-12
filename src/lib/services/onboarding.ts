@@ -6,13 +6,17 @@ import { localToday } from "../dates";
 import { extractedPlanSchema } from "../import/schema";
 import { addWeight, ensureProfile, preferencesSchema, profileSchema, setTargets, targetsSchema, updatePreferences, updateProfile } from "./profile";
 import { createTemplateFromPlan } from "./templates";
+import { assessFor, enforceAssessment, saveScreening, screeningSchema } from "./safety";
+import type { BodyProfile } from "../nutrition/safety";
 
 export const onboardingSchema = z.object({
   profile: profileSchema,
   current_weight_kg: z.number().min(20).max(500).nullable(),
   targets: targetsSchema,
   preferences: preferencesSchema,
-  start_with: z.enum(["sample", "import", "manual"]),
+  start_with: z.enum(["sample", "import", "manual", "generate"]),
+  screening: screeningSchema,
+  acknowledged: z.boolean().default(false),
 });
 export type OnboardingInput = z.infer<typeof onboardingSchema>;
 
@@ -21,10 +25,16 @@ export const SAMPLE_PLAN = extractedPlanSchema.parse(samplePlan);
 export async function completeOnboarding(userId: string, email: string | null, input: OnboardingInput) {
   return withUser(userId, async (tx) => {
     await ensureProfile(tx, userId, email);
+    const today = localToday(input.profile.timezone);
+    const body: BodyProfile = {
+      sex: input.profile.sex, birth_year: input.profile.birth_year, height_cm: input.profile.height_cm,
+      weight_kg: input.current_weight_kg ?? input.profile.starting_weight_kg, activity_level: input.profile.activity_level ?? null, goal: input.profile.primary_goal,
+    };
+    enforceAssessment(assessFor(body, input.screening, input.targets, today), input.acknowledged);
     await updateProfile(tx, userId, input.profile);
     await updatePreferences(tx, userId, input.preferences);
+    await saveScreening(tx, userId, input.screening);
     await setTargets(tx, userId, input.targets);
-    const today = localToday(input.profile.timezone);
     if (input.current_weight_kg) await addWeight(tx, userId, input.current_weight_kg, today, null);
     if (input.start_with === "sample") {
       const [existing] = await tx`select id from meal_plan_templates where user_id = ${userId} and name = ${SAMPLE_PLAN.name} and status <> 'archived'`;

@@ -12,6 +12,7 @@ import {
   PreferencesFields, ProfileFields, TargetsFields, preferencesPayload, prefsToForm, profilePayload, profileToForm, targetsPayload, validateTargets,
   type PreferencesForm, type ProfileForm, type TargetsForm,
 } from "./forms";
+import { ScreeningFields, TargetHelper, assessForm, bodyFromForm, screeningToForm, targetsBlocked, type ScreeningForm } from "./safety";
 
 export function SettingsView() {
   const { me, refresh } = useMe();
@@ -21,6 +22,10 @@ export function SettingsView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [del, setDel] = useState(false);
   const [confirm, setConfirm] = useState("");
+  const [screening, setScreening] = useState<ScreeningForm>(() => screeningToForm(me.screening));
+  const [ack, setAck] = useState(false);
+  const body = bodyFromForm(profile, me.latest_weight?.weight_kg ?? null);
+  const assessment = assessForm(targets, body, screening, me.today);
 
   async function save(section: string, fn: () => Promise<unknown>) {
     setBusy(section);
@@ -52,8 +57,16 @@ export function SettingsView() {
       <Card>
         <CardHeader><CardTitle>Nutrition targets</CardTitle><CardDescription>Changes apply from today. Past days keep the targets they had.</CardDescription></CardHeader>
         <CardContent className="space-y-4">
-          <TargetsFields value={targets} onChange={setTargets} />
-          <Button loading={busy === "targets"} disabled={!!validateTargets(targets)} onClick={() => save("targets", () => api("/api/targets", { method: "PUT", body: targetsPayload(targets) }))}>Save targets</Button>
+          <TargetHelper body={body} screening={screening} today={me.today} targets={targets} onUse={(t) => { setTargets(t); setAck(false); }} acknowledged={ack} onAcknowledge={setAck} />
+          <TargetsFields value={targets} onChange={(t) => { setTargets(t); setAck(false); }} />
+          <Button loading={busy === "targets"} disabled={!!validateTargets(targets) || targetsBlocked(assessment, ack)} onClick={() => save("targets", () => api("/api/targets", { method: "PUT", body: { targets: targetsPayload(targets), acknowledged: ack } }))}>Save targets</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle>Health &amp; safety</CardTitle><CardDescription>Keeps targets and suggestions safe for you. Private to your account.</CardDescription></CardHeader>
+        <CardContent className="space-y-4">
+          <ScreeningFields value={screening} onChange={(v) => { setScreening(v); setAck(false); }} />
+          <Button loading={busy === "safety"} disabled={!screening.accept_disclaimer} onClick={() => save("safety", () => api("/api/safety", { method: "PUT", body: screening }))}>Save health answers</Button>
         </CardContent>
       </Card>
       <Card>

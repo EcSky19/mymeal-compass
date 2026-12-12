@@ -45,7 +45,9 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 | Meal planning | Generic, or built by hand | Your own imported, approved weekly plan |
 | Food tracking | Search and log every food | One tap to mark a planned meal as eaten |
 | Partial meals | Re-enter everything | Adjust any ingredient (3 oz of a 5 oz chicken portion) and totals recalculate |
-| Unplanned meals | Record the excess | Log it, and the rest of the day adapts (Phase 2) |
+| Unplanned meals | Record the excess | Describe it in plain words, and the rest of the day adapts |
+| No plan yet | Start from a blank diary | Generate a 7-day plan sized to your targets and allergies |
+| Safety | Any target accepted | Health screening, calorie floors and a weekly pace cap |
 | Eating out | Search individual foods | Nearby meals that fit your plan (Phase 3) |
 | Groceries | A separate app | Shopping list generated from your plan |
 | Tone | Streaks and red numbers | Occasional deviations are normal. Nothing suggests skipping meals or compensating |
@@ -58,14 +60,34 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 
 ### Accounts and onboarding ✅
 - Email + password sign-up, password sign-in, or a one-time magic link (Supabase Auth).
-- A 5-step onboarding wizard for any user: about you, a starting preset, daily targets, food preferences, and how to start (import your own plan, use the sample Mediterranean plan, or add meals yourself).
+- A 6-step onboarding wizard for any user: about you (including activity level and birth year; the app is for adults 18+), health and safety, a starting preset, daily targets with a suggested starting point, food preferences and allergies, and how to start (create a plan for me, import your own, use the sample Mediterranean plan, or add meals yourself).
 - Presets: **Mediterranean weight loss** (about 1,750 kcal, 115–130 g protein, Greek/Turkish/Mediterranean preferences and exclusions), **Balanced high protein**, and **Start from scratch**.
 
+### Health and safety ✅
+- A short **health screening**: pregnant or breastfeeding, history of an eating disorder, diabetes, glucose-lowering medication, kidney disease, GLP-1 medication, and whether a clinician supervises your plan. Plus a disclaimer you accept once.
+- **Calorie floors:** about 1,500 kcal for men and 1,200 kcal for women and others. Targets below the floor are blocked unless you say a clinician supervises your plan.
+- **Pace cap:** a target that would lose more than about 1 % of body weight a week needs a clear acknowledgement before it is saved.
+- Extra care rules: no deficit suggested during pregnancy or breastfeeding; a gentler deficit and no proactive "eat less" nudges after an eating disorder history; lower protein with kidney disease; smaller cuts and a reminder about steady meals with diabetes.
+- Screening answers are stored privately and **never sent to AI or other services**. AI prompts only receive neutral rules such as "don't suggest meals under N kcal".
+- Edit the screening any time in **Settings → Health & safety**.
+
+### Target calculator ✅
+- Suggests daily calories from **Mifflin-St Jeor** resting energy × your activity level, minus a moderate deficit (up to 500 kcal, about 0.75 % of body weight a week), clamped to the calorie floor.
+- Suggests a protein range per kg of reference weight (adjusted for BMI ≥ 30, GLP-1 medication and kidney disease).
+- Shows the working step by step, and the expected weekly pace. Nothing changes until you press **Use these numbers**.
+
 ### Settings and profile ✅
-- Name, units (US lb/in or metric kg/cm, converted automatically), time zone, main goal, starting/goal weight, optional height, sex and birth year, light/dark/system theme.
+- Name, units (US lb/in or metric kg/cm, converted automatically), time zone, main goal, starting/goal weight, height, sex, birth year, activity level, light/dark/system theme.
 - **Nutrition targets:** daily calories and a protein range. Targets are versioned by date, so past days keep the targets they were planned with. Targets never change automatically.
+- **Allergies** (peanuts, tree nuts, dairy, eggs, fish, shellfish, wheat, gluten, soy, sesame) are **hard exclusions**, separate from dislikes. Every generated plan, suggestion, AI idea and assistant answer is checked against them by code, and meals in your own plan that contain one are flagged.
 - **Food preferences:** favourite cuisines, foods you enjoy, ingredients to never suggest, cooking methods to use and avoid, egg styles, usual meal times and free-text notes.
 - **Your data:** export everything as JSON, sign out, or permanently delete the account and all files.
+
+### Plan generator and plan library ✅
+- **Create a plan for me:** pick a style (Mediterranean week, High-protein everyday, Pescatarian, Vegetarian, Plant-based, Quick and simple) and get 7 days × 4 meals sized to your calorie and protein targets.
+- The **standard generator** builds meals only from a built-in bank of recipes made of USDA reference foods, so every number is computed by code. It respects allergies, "never suggest" ingredients and the diet, avoids repeating a meal on consecutive days, and reports any slot it couldn't fill.
+- With OpenAI configured, an **AI mode** writes more varied recipes. Its meals are re-checked for allergens (any hit is swapped for a bank meal) and validated like an import.
+- **Shuffle** gives a different week. Either way, the plan lands on the same review screen as an import, so you can edit it before approving.
 
 ### Meal plan import ✅
 - Upload **PDF, Word (.docx), Excel (.xlsx), text/CSV, or an image**, paste text, or enter a plan by hand.
@@ -90,7 +112,9 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
   - **Reschedule:** change the time, or move the meal to another day or slot.
   - **Edit today's plan:** change serving size (0.5×, 0.75×, 1.25×, custom) or swap individual ingredients for this day only.
   - **Save favorite.**
-- **Log unplanned meal:** description, calories, protein and optional carbs/fat; mark whether it replaced a planned meal or was eaten in addition.
+- **Log unplanned meal:** describe it in plain words ("two slices of pepperoni pizza and a small Coke"), or take a photo when AI is configured. Each item gets an estimate with its source, assumption and a **confidence** badge, and you can correct any value before saving. Or enter the numbers yourself. Mark whether it replaced a planned meal or was eaten in addition.
+- **Replace meal → Suggestions:** tell it where you are (home, work, traveling, restaurant, grocery store, takeout) and add a note if you like. It offers at least three options sized to what's left of your day: meals from your plan (resized), favorites, ideas from the built-in recipe bank, and AI ideas when configured. Each shows calories, protein, fit, confidence and, away from home, what to look for (never a made-up business). Allergens are filtered out first.
+- **Adjust today's plan:** after an unplanned meal or a bigger portion, the app proposes slightly smaller portions for meals you haven't eaten yet, side by side (target, as planned, with changes). Flexible foods shrink first, protein is protected, nothing goes below your calorie floor, eaten meals and your weekly plan never change, and a meal is resized at most once a day. Accept all, accept some, recalculate, or keep your plan. If you'd still be over, it says that's fine; it never suggests skipping meals or exercising to compensate.
 - **Assistant note:** a plain-language summary computed from your logged data (for example, whether your remaining calories cover your planned meals and whether protein is on track).
 
 ### Meal statuses ✅
@@ -112,9 +136,14 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 - Identical ingredients are combined across meals and units, grouped by aisle (meat and poultry, seafood, dairy and eggs, vegetables, fruits, grains/bread/potatoes, nuts, oils and seasonings, other).
 - Shows US and metric amounts, scales by the number of people eating, and lets you tick off items or mark them as already at home.
 
-### AI assistant 🧪
-- Today: answers common questions straight from your logged data, with no AI involved (calories remaining, protein, what's next, this week's adherence).
-- Phase 2 adds the conversational assistant (see [Roadmap](#roadmap)).
+### Nutrition assistant ✅
+- A chat that answers from **your own data** through tools: today's meals and totals, the week, your preferences, food estimates, replacement suggestions and adjustments.
+- It can **propose** a change (log food, replace a meal, adjust the day, skip or restore a meal), but nothing happens until you tap **Confirm**. Each proposal can be applied once.
+- With OpenAI configured it uses tool calling; without it, a built-in rule-based assistant handles the common requests ("I had 2 eggs and toast", "what can I have for dinner at a restaurant?", "I went over, adjust my day", "how's my week?").
+- It is not medical advice, and it never suggests skipping meals, extreme restriction or compensatory exercise.
+
+### Food lookups ✅
+- A built-in table of about 90 common foods with USDA reference values, plus **USDA FoodData Central** (with a key) and **Open Food Facts** search and barcode lookup.
 
 ### Installable app ✅
 - Installs on iPhone, Android and desktop, with an app icon, standalone window, shortcuts and an offline screen. Personal data is never cached offline.
@@ -176,7 +205,7 @@ All nutrition arithmetic lives in pure, unit-tested functions in `src/lib/nutrit
 | `grocery.ts` | Combine ingredients across meals and units, US/metric output, per-person scaling |
 | `categorize.ts` | Grocery aisle for an ingredient name |
 
-AI is used to understand documents (and, from Phase 2, descriptions and photos). Its output is always schema-validated and re-totalled by code. The app never relies on AI arithmetic.
+AI is used to understand documents, food descriptions and photos, and to suggest ideas. Its output is always schema-validated and re-totalled by code. The app never relies on AI arithmetic.
 
 ### Unknown values
 If a source doesn't give carbohydrates or fat, they are stored as `null` (not zero) and shown as "not provided". Calories and protein are still complete.
@@ -236,12 +265,12 @@ More detail: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Data model
 
-Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql).
+Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) and [`0003_phase2.sql`](supabase/migrations/0003_phase2.sql).
 
 | Table | Purpose |
 | --- | --- |
-| `profiles` | One row per user: name, time zone, units, goal, starting/goal weight, theme |
-| `user_preferences` | Cuisines, liked foods, exclusions, cooking methods, egg styles, meal times, notifications |
+| `profiles` | One row per user: name, time zone, units, goal, starting/goal weight, height, sex, birth year, activity level, theme |
+| `user_preferences` | Allergies, cuisines, liked foods, exclusions, cooking methods, egg styles, meal times, notifications |
 | `nutrition_targets` | Calories and protein range, versioned by `effective_from` date |
 | `food_items` | Nutrition per 100 g with source and confidence (shared catalog or user-owned) |
 | `ingredients` | Canonical ingredient names and grocery category |
@@ -251,7 +280,8 @@ Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.s
 | `daily_meal_plans` | Snapshot of a day: local date, time zone, template, targets, customized flag |
 | `daily_meals` / `daily_meal_ingredients` | That day's meals (planned values), status, origin, replacement link |
 | `consumption_logs` / `consumption_log_items` | What was actually eaten, per meal and per ingredient; revision and void fields |
-| `meal_replacements` | Alternatives offered and chosen (used from Phase 2) |
+| `meal_replacements` | Suggestions offered and the option chosen |
+| `health_screening` | Private safety answers and disclaimer acceptance (never sent to AI) |
 | `meal_adjustments` | Append-only audit trail of every change |
 | `weight_measurements`, `body_measurements`, `activity_logs` | Progress tracking |
 | `grocery_lists` / `grocery_list_items` | Persisted shopping lists (Phase 4) |
@@ -292,15 +322,19 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── today/, plan/, import/, settings/, progress/, grocery/, assistant/, app/
 │   ├── data/                      presets, sample plan JSON
 │   ├── lib/
-│   │   ├── nutrition/             pure engine + tests
+│   │   ├── nutrition/             pure engine, safety rules, allergens, adjustment engine + tests
+│   │   ├── foods/                 reference foods, USDA and Open Food Facts lookups
+│   │   ├── logging/               plain-language food parser
+│   │   ├── suggest/               meal bank, plan generator, replacement ranking + tests
+│   │   ├── assistant/             assistant tools, AI loop and rule-based fallback
 │   │   ├── import/                schema, heuristic parser, text extraction + tests
-│   │   ├── ai/                    OpenAI client and plan extraction
+│   │   ├── ai/                    OpenAI client, plan extraction, food estimates, ideas, plan writing
 │   │   ├── services/              database services
 │   │   ├── db/client.ts           postgres.js + withUser()
 │   │   ├── auth/, supabase/       session helpers
 │   │   └── api.ts, env.ts, dates.ts, validators.ts
 │   └── proxy.ts                   session refresh + auth redirect
-├── supabase/migrations/           0001_init.sql, 0002_storage.sql
+├── supabase/migrations/           0001_init.sql, 0002_storage.sql, 0003_phase2.sql
 └── tests/
     ├── fixtures/                  sample-mediterranean-plan.pdf
     └── integration/               services + RLS on real Postgres
@@ -360,9 +394,9 @@ Copy [`.env.example`](.env.example) to `.env.local` (local) or add these in your
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Production | Yes | Supabase anon (publishable) key, used only for the sign-in cookie flow. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Production | **No** | Uploads to private Storage and account deletion. Keep secret. |
 | `AUTH_MODE` | No | No | `dev` for local email-only sign-in. Leave unset in production. |
-| `OPENAI_API_KEY` | No | No | Enables AI extraction for plans the table reader can't parse, and image uploads. |
-| `OPENAI_MODEL` | No | No | OpenAI model for extraction. Default `gpt-5.5`. |
-| `USDA_FDC_API_KEY` | Later | No | USDA FoodData Central lookups (Phase 2). |
+| `OPENAI_API_KEY` | No | No | Enables AI plan extraction and image uploads, AI food estimates and photos, AI replacement ideas, AI plan writing and the tool-calling assistant. Everything has a non-AI fallback. |
+| `OPENAI_MODEL` | No | No | OpenAI model. Default `gpt-5.5`. |
+| `USDA_FDC_API_KEY` | No | No | USDA FoodData Central search. Without it, the built-in reference table and Open Food Facts are used. |
 | `GOOGLE_MAPS_API_KEY` | Later | No | Google Places / Maps for Find Food Near Me (Phase 3). |
 
 Only `NEXT_PUBLIC_*` variables are bundled into client code. Everything else is read in [`src/lib/env.ts`](src/lib/env.ts), which imports `server-only`.
@@ -375,6 +409,7 @@ Only `NEXT_PUBLIC_*` variables are bundled into client code. Everything else is 
 | --- | --- | --- |
 | [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) | Enums, all tables and indexes, `updated_at` triggers, sign-up trigger (creates profile + preferences), RLS policies, grants | Supabase and local |
 | [`supabase/migrations/0002_storage.sql`](supabase/migrations/0002_storage.sql) | Private buckets `meal-plan-uploads` and `progress-photos` (10 MB limit) with per-user folder policies | Supabase only |
+| [`supabase/migrations/0003_phase2.sql`](supabase/migrations/0003_phase2.sql) | `health_screening` table (owner-only RLS), `profiles.activity_level`, `user_preferences.allergens`, the `generated` import source, `meal_plan_templates.library_id` | Supabase and local |
 | [`scripts/local-db/supabase-stub.sql`](scripts/local-db/supabase-stub.sql) | Local stand-in for `auth.users`, `auth.uid()`, `anon`/`authenticated` roles | Local only, never on Supabase |
 
 **Applying to Supabase:** either paste each file into the SQL editor in order, or with the Supabase CLI:
@@ -384,7 +419,7 @@ supabase link --project-ref <project-ref>
 supabase db push
 ```
 
-**Changing the schema:** add a new numbered file (`0003_…sql`). Don't edit migrations that have already run in production.
+**Changing the schema:** add a new numbered file (`0004_…sql`). Don't edit migrations that have already run in production.
 
 Important constraints enforced by the database:
 - One active template per user (`one_active_template_per_user`).
@@ -397,7 +432,7 @@ Important constraints enforced by the database:
 ## Supabase setup
 
 1. **Create a project** at [supabase.com](https://supabase.com). Note the database password.
-2. **Run the migrations** (`0001_init.sql`, then `0002_storage.sql`) as described above.
+2. **Run the migrations** (`0001_init.sql`, `0002_storage.sql`, then `0003_phase2.sql`) as described above.
 3. **Authentication → Providers:** keep Email enabled. Decide whether to require email confirmation (recommended for a public app).
 4. **Authentication → URL configuration:**
    - Site URL: your production URL, for example `https://mymeal-compass.vercel.app`.
@@ -412,14 +447,16 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 
 ## API configuration (OpenAI, USDA, Google)
 
-### OpenAI (optional in Phase 1)
+### OpenAI (optional)
 - Create a key at platform.openai.com and set `OPENAI_API_KEY`. Optionally set `OPENAI_MODEL`.
+- Used for plan extraction, food estimates from text or photos ([`src/lib/ai/parse-food.ts`](src/lib/ai/parse-food.ts)), replacement ideas and plan writing ([`src/lib/ai/suggest.ts`](src/lib/ai/suggest.ts)), and the assistant ([`src/lib/assistant/run.ts`](src/lib/assistant/run.ts)) with strict function tools. AI items that match a reference food are re-calculated from reference values; AI totals are never trusted.
+- What is sent: the food description or photo, your targets, cuisines, liked foods, "never suggest" list, allergies and neutral safety rules. Your health screening, weight history and account details are not sent.
 - Used by [`src/lib/ai/extract-plan.ts`](src/lib/ai/extract-plan.ts) with structured outputs: the model must return data matching a strict schema, which is then validated again with zod and re-totalled by code.
 - The prompt tells the model to copy values only when printed in the document, to mark anything else as an estimate, and never to compute totals.
 - Without a key: PDFs, Word, Excel and text that use a clear table or bullet layout still import with the built-in reader; images and unusual layouts ask the user to paste text or enter the plan manually.
 
-### USDA FoodData Central (Phase 2)
-- Get a free key at fdc.nal.usda.gov/api-key-signup and set `USDA_FDC_API_KEY`. Used to look up nutrition for estimates and ingredient swaps.
+### USDA FoodData Central and Open Food Facts
+- Get a free key at fdc.nal.usda.gov/api-key-signup and set `USDA_FDC_API_KEY` to add USDA search. Open Food Facts needs no key. Only the search text or barcode is sent, with a generic user agent and a 4-second timeout.
 
 ### Google Places / Maps (Phase 3)
 - Enable **Places API (New)** in Google Cloud, create a key restricted to that API, and set `GOOGLE_MAPS_API_KEY`. Requests will be made server-side only, sending coordinates and a cuisine keyword, never health data.
@@ -438,7 +475,7 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 **Checklist before sharing publicly**
 - [ ] `AUTH_MODE` is **not** set in production.
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` is set only as a server environment variable.
-- [ ] Both migrations have run.
+- [ ] All three migrations have run.
 - [ ] Email confirmation and redirect URLs are configured.
 - [ ] Sign up with a test account and complete onboarding end to end.
 
@@ -462,10 +499,11 @@ All endpoints are same-origin JSON, require a signed-in session (except `/api/au
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/me` | Profile, preferences, current targets, today's local date, latest weight, active plan, feature flags |
-| `POST` | `/api/onboarding` | Save profile, targets, preferences, first weight, and optionally add the sample plan |
+| `POST` | `/api/onboarding` | Save profile, screening, targets, preferences, first weight, and optionally add the sample plan. Targets are checked against the safety rules (`422` blocked, `409 needs_acknowledgement`) |
 | `PUT` | `/api/profile` | Update profile |
 | `PUT` | `/api/preferences` | Update food preferences |
-| `PUT` | `/api/targets` | Set targets from today onward |
+| `PUT` | `/api/targets` | Set targets from today onward: `{ targets, acknowledged }`. Same safety checks as onboarding |
+| `GET`/`PUT` | `/api/safety` | Your screening, suggested targets and any issues with the current ones / save the screening |
 | `GET`/`POST` | `/api/weights` | List or record weight measurements |
 | `GET` | `/api/account/export` | Download all your data as JSON |
 | `DELETE` | `/api/account` | Delete account and data. Body: `{ "confirm": "DELETE" }` |
@@ -477,6 +515,8 @@ All endpoints are same-origin JSON, require a signed-in session (except `/api/au
 | --- | --- | --- |
 | `GET` | `/api/day/{date}` | A day's meals, logs, unplanned items, targets and summary |
 | `POST` | `/api/day/{date}/actions` | Apply one action (see below); returns the updated day |
+| `GET` | `/api/day/{date}/adjustment` | The proposed adjustment for the rest of the day (nothing is changed) |
+| `POST` | `/api/day/{date}/replacements` | `{ meal_id, context, note? }` → at least 3 ranked options and a `suggestion_id` |
 | `POST` | `/api/day/{date}/start` | Start tracking a past day from the active plan |
 | `POST` | `/api/day/{date}/meals` | Add a meal (e.g. from a favorite) to a day |
 | `DELETE` | `/api/day/{date}/meals/{mealId}` | Remove an added or moved planned meal |
@@ -494,9 +534,10 @@ Actions for `POST /api/day/{date}/actions` (field `action`):
 | `reschedule` | `meal_id`, `time` (`HH:MM` or null) | Change the time |
 | `scale` | `meal_id`, `factor` | Change today's serving size |
 | `edit` | `meal_id`, optional `name`, `instructions`, `lines` | Edit today's planned ingredients |
-| `replace` | `meal_id`, `source`, `name`, `lines`, optional `instructions` | Replace with another meal |
+| `replace` | `meal_id`, `source`, `name`, `lines`, optional `instructions`, `suggestion_id`, `option_id` | Replace with another meal; records which suggestion was chosen |
 | `revert_replace` | `meal_id` (the replacement) | Restore the original |
-| `log_unplanned` | `description`, `kcal`, `protein_g`, `carbs_g`, `fat_g`, optional `replaces_meal_id` | Log unplanned food |
+| `log_unplanned` | `description`, `kcal`, `protein_g`, `carbs_g`, `fat_g`, optional `replaces_meal_id`, `items` | Log unplanned food. With `items`, totals are computed from them |
+| `adjust_day` | `meal_ids` | Apply the current adjustment proposal to the chosen meals (day only) |
 | `void_log` | `log_id` | Remove an unplanned entry |
 
 Example:
@@ -519,6 +560,8 @@ curl -X POST https://<host>/api/day/2026-12-12/actions \
 | `POST` | `/api/imports` | `multipart/form-data` with `file`, or JSON `{ "text": "…" }`. Returns the extracted plan and validation |
 | `POST` | `/api/imports/validate` | Re-validate an edited plan |
 | `POST` | `/api/imports/approve` | `{ import_id, plan, activate }` → creates the plan |
+| `GET` | `/api/plans/library` | Plan styles and whether AI mode is available |
+| `POST` | `/api/plans/generate` | `{ style, mode: "standard" \| "ai", seed? }` → a generated plan in the review queue |
 | `DELETE` | `/api/imports/{id}` | Discard an import |
 
 ### Other
@@ -527,6 +570,11 @@ curl -X POST https://<host>/api/day/2026-12-12/actions \
 | `GET`/`POST` | `/api/favorites` | List, or save from `{ daily_meal_id }` / `{ template_meal_id }` |
 | `DELETE` | `/api/favorites/{id}` | Remove a favorite |
 | `GET` | `/api/history?from=&to=` | Logged food and daily totals for a date range |
+| `POST` | `/api/log/parse` | `{ text?, image_data_url? }` → items with estimates, confidence and allergen warnings |
+| `GET` | `/api/foods/search?q=` | Reference, USDA and Open Food Facts results |
+| `GET` | `/api/foods/barcode/{code}` | Open Food Facts product lookup |
+| `GET`/`POST` | `/api/assistant` | Load a conversation / send a message |
+| `POST` | `/api/assistant/actions` | `{ message_id, action_id, decision: "confirm" \| "dismiss" }` |
 
 ---
 
@@ -542,7 +590,7 @@ DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run db:local
 TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integration
 ```
 
-**Unit tests (58)** cover:
+**Unit tests (94)** cover:
 - Portion parsing (fractions, ranges, plurals) and unit conversion.
 - Nutrient sums, unknown macros, and portion scaling: 5 oz planned, 3 oz eaten → calories and protein recalculated; grams vs ounces; larger portions.
 - Meal completion: full, partial, deselected ingredients, larger-than-planned, nothing eaten.
@@ -552,10 +600,16 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/mmc npm run test:integratio
 - Day summary using the spec's example (500 + 850 kcal eaten → 400 kcal remaining).
 - Import of the sample PDF: 28 meals, every printed meal and day total matched, discrepancies detected.
 - Grocery aggregation across units and people.
+- Safety: Mifflin-St Jeor values, suggested targets, calorie floors, under-18 block, pace cap, pregnancy and kidney rules, condition-neutral AI rules, weight-trend warnings.
+- Allergen and exclusion matching (plurals, "peanut butter" is not dairy).
+- The adjustment engine: protein protected, friendly rounding that never goes below the minimum, calorie floor, eaten meals untouched, no repeat shrinking, compassionate messages.
+- Plain-language parsing ("two slices of pepperoni pizza and a small Coke", "half a cup of rice", "150g grilled chicken").
+- The plan generator for every style: within 10 % of target, no allergens or off-diet foods, no back-to-back repeats.
+- Replacement ranking: at least 3 options in every context, allergen filtering, budget scaling.
 
-**Integration tests (6)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, and that RLS blocks one user from reading or writing the other's rows.
+**Integration tests (11)** run the services on PostgreSQL as two users and check day materialization, complete → partial edit → undo with the audit trail, replacement and revert without touching the template, moving meals across days, data export, RLS isolation, refusing unsafe onboarding targets, describe-and-log followed by adjusting the day (once), choosing a suggested replacement, assistant proposals that change nothing until confirmed (and only once, and only by their owner), and generating a plan into the review queue.
 
-During development the app was also exercised end to end in Chrome (16 flows: sign-in, onboarding, eat, partial portion, replace, unplanned, undo, weekly move, PDF import, grocery, weight, settings, dark mode, landing) with no console errors.
+During development the app was also exercised end to end in Chrome (16 Phase 1 flows, plus 13 Phase 2 flows: screening, target helper, allergy picker, plan library → review → approve, describe-it logging, adjust sheet, restaurant suggestions, assistant confirm, settings) with no console errors.
 
 ---
 
@@ -565,11 +619,13 @@ During development the app was also exercised end to end in Chrome (16 flows: si
 - **Authorization:** RLS on every user table, applied to server queries via `withUser()`.
 - **Secrets:** server-only modules; the service role key never reaches the browser.
 - **Input validation:** zod on every route, size and type checks on uploads (10 MB), validated date and id parameters.
-- **Rate limiting:** per-user windows stored in Postgres (import endpoint: 20 per hour).
+- **Rate limiting:** per-user windows stored in Postgres (imports 20/hour; food parsing 80/hour; suggestions 40/hour with AI; plan generation 10/hour with AI; assistant 60/hour with AI).
+- **Health data:** screening answers live in their own owner-only table and are never sent to AI or other services. AI receives only what a request needs (see [OpenAI](#openai-optional)).
+- **Allergies:** enforced by code on every AI and non-AI suggestion, not left to the model.
 - **Files:** private Storage buckets, stored under the user's own folder.
 - **Location (Phase 3):** requested only when you open Find Food Near Me, or you type an address. Coordinates are not stored unless you opt in (`location_history_opt_in`). Only coordinates and a cuisine keyword are sent to Google.
 - **Your control:** export all data as JSON; delete your account, which removes every row (cascades from `auth.users`) and your files.
-- **Not medical advice:** targets are user-chosen and never changed automatically.
+- **Not medical advice:** targets are user-chosen and never changed automatically. Unsafe targets are blocked or need acknowledgement, and the app never suggests skipping meals or compensatory exercise.
 
 ---
 
@@ -585,12 +641,13 @@ During development the app was also exercised end to end in Chrome (16 flows: si
 - [x] Persistent database with history and audit trail
 - [x] Also delivered early: favorites, food history, weight log, grocery list, installable PWA
 
-### Phase 2: AI nutrition intelligence
-- [ ] Natural-language food logging ("two slices of pepperoni pizza and a small Coke"), with confidence shown before saving
-- [ ] AI meal replacements: asks where you are (home, work, traveling, restaurant, grocery, takeout) and offers at least three options matched to remaining calories, protein, preferences and exclusions
-- [ ] Daily adjustment engine: after an unplanned meal or change, proposes changes to the remaining meals with a side-by-side comparison; accept all, accept some, edit, keep the original, or recalculate. Never alters eaten meals or the template; never suggests skipping necessary meals, extreme restriction or compensatory exercise
-- [ ] Conversational assistant with tool calling over your real data; asks before changing anything
-- [ ] USDA FoodData Central and Open Food Facts lookups
+### Phase 2: AI nutrition intelligence ✅
+- [x] Natural-language food logging ("two slices of pepperoni pizza and a small Coke"), with confidence shown before saving
+- [x] AI meal replacements: asks where you are (home, work, traveling, restaurant, grocery, takeout) and offers at least three options matched to remaining calories, protein, preferences and exclusions
+- [x] Daily adjustment engine: after an unplanned meal or change, proposes changes to the remaining meals with a side-by-side comparison; accept all, accept some, edit, keep the original, or recalculate. Never alters eaten meals or the template; never suggests skipping necessary meals, extreme restriction or compensatory exercise
+- [x] Conversational assistant with tool calling over your real data; asks before changing anything
+- [x] USDA FoodData Central and Open Food Facts lookups
+- [x] Also added: health screening with calorie floors and a pace cap, a target calculator, allergens as hard exclusions, and a plan generator with a plan library
 
 ### Phase 3: Location-based food discovery
 - [ ] Location permission on demand, or manual address/ZIP

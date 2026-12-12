@@ -25,6 +25,7 @@ export const PRESETS: Preset[] = [
         "Potatoes", "Sweet potatoes", "Wholegrain bread and pita", "Fresh vegetables", "Berries", "Nuts", "Parsley", "Onions",
         "Garlic", "Chives", "Scallions",
       ],
+      allergens: [],
       excluded_ingredients: ["Oats", "Cottage cheese", "Turkey breast", "Turkey meatballs", "Quinoa", "Almond butter"],
       cooking_methods: ["Grilling", "Air-frying", "Oven-roasting", "Pan-searing", "Sautéing", "Bulgur and rice pilaf with broth"],
       avoid_cooking_methods: ["Boiling in plain water (except hard-boiled eggs)"],
@@ -39,7 +40,7 @@ export const PRESETS: Preset[] = [
     description: "A general starting point: 2,000 kcal and 100–140 g protein, no exclusions.",
     targets: { calories_kcal: 2000, protein_min_g: 100, protein_max_g: 140 },
     preferences: {
-      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
+      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
       dietary_notes: null, meal_times: MEAL_TIMES,
     },
   },
@@ -49,7 +50,7 @@ export const PRESETS: Preset[] = [
     description: "Set your own targets and preferences.",
     targets: { calories_kcal: 2000, protein_min_g: 80, protein_max_g: 120 },
     preferences: {
-      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
+      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
       dietary_notes: null, meal_times: MEAL_TIMES,
     },
   },

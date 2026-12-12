@@ -3,7 +3,9 @@ import { z } from "zod";
 import type { Tx } from "../db/client";
 import { withUser } from "../db/client";
 import { localToday } from "../dates";
+import { getScreening } from "./safety";
 import type { Targets } from "../nutrition/types";
+import { ALLERGEN_IDS, type AllergenId } from "../nutrition/allergens";
 
 export const DEFAULT_TARGETS: Targets = { calories_kcal: 2000, protein_min_g: 90, protein_max_g: 130 };
 
@@ -35,6 +37,7 @@ export const profileSchema = z.object({
   goal_weight_kg: z.number().min(20).max(500).nullable(),
   primary_goal: z.enum(["weight_loss", "maintenance", "muscle_gain", "general_health"]),
   theme: z.enum(["system", "light", "dark"]),
+  activity_level: z.enum(["sedentary", "light", "moderate", "active", "very_active"]).nullable().optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -42,6 +45,7 @@ export const preferencesSchema = z.object({
   preferred_cuisines: z.array(z.string().trim().min(1).max(60)).max(30),
   liked_foods: z.array(z.string().trim().min(1).max(80)).max(100),
   excluded_ingredients: z.array(z.string().trim().min(1).max(80)).max(100),
+  allergens: z.array(z.enum(ALLERGEN_IDS as [AllergenId, ...AllergenId[]])).max(20).default([]),
   cooking_methods: z.array(z.string().trim().min(1).max(80)).max(30),
   avoid_cooking_methods: z.array(z.string().trim().min(1).max(120)).max(30),
   egg_styles: z.array(z.string().trim().min(1).max(40)).max(10),
@@ -80,7 +84,9 @@ export async function getProfileBundle(userId: string) {
     const [latestWeight] = await tx`
       select weight_kg, measured_on from weight_measurements where user_id = ${userId} order by measured_on desc, measured_at desc limit 1`;
     const [activeTemplate] = await tx`select id, name from meal_plan_templates where user_id = ${userId} and is_active limit 1`;
+    const screening = await getScreening(tx, userId);
     return {
+      screening,
       profile: profile ?? null,
       preferences: prefs ?? null,
       targets,
@@ -102,18 +108,19 @@ export async function updateProfile(tx: Tx, userId: string, p: ProfileInput) {
   await tx`
     update profiles set display_name = ${p.display_name}, timezone = ${p.timezone}, unit_system = ${p.unit_system}, sex = ${p.sex},
       birth_year = ${p.birth_year}, height_cm = ${p.height_cm}, starting_weight_kg = ${p.starting_weight_kg},
-      goal_weight_kg = ${p.goal_weight_kg}, primary_goal = ${p.primary_goal}, theme = ${p.theme}
+      goal_weight_kg = ${p.goal_weight_kg}, primary_goal = ${p.primary_goal}, theme = ${p.theme},
+      activity_level = ${p.activity_level === undefined ? tx`activity_level` : p.activity_level}
     where id = ${userId}`;
 }
 
 export async function updatePreferences(tx: Tx, userId: string, p: PreferencesInput) {
   await tx`
-    insert into user_preferences (user_id, preferred_cuisines, liked_foods, excluded_ingredients, cooking_methods,
+    insert into user_preferences (user_id, preferred_cuisines, liked_foods, excluded_ingredients, allergens, cooking_methods,
       avoid_cooking_methods, egg_styles, dietary_notes, meal_times)
-    values (${userId}, ${p.preferred_cuisines}, ${p.liked_foods}, ${p.excluded_ingredients}, ${p.cooking_methods},
+    values (${userId}, ${p.preferred_cuisines}, ${p.liked_foods}, ${p.excluded_ingredients}, ${p.allergens ?? []}, ${p.cooking_methods},
       ${p.avoid_cooking_methods}, ${p.egg_styles}, ${p.dietary_notes}, ${tx.json(p.meal_times)})
     on conflict (user_id) do update set preferred_cuisines = excluded.preferred_cuisines, liked_foods = excluded.liked_foods,
-      excluded_ingredients = excluded.excluded_ingredients, cooking_methods = excluded.cooking_methods,
+      excluded_ingredients = excluded.excluded_ingredients, allergens = excluded.allergens, cooking_methods = excluded.cooking_methods,
       avoid_cooking_methods = excluded.avoid_cooking_methods, egg_styles = excluded.egg_styles,
       dietary_notes = excluded.dietary_notes, meal_times = excluded.meal_times`;
 }

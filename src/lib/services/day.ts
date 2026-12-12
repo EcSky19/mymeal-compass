@@ -7,6 +7,8 @@ import type { ConsumptionLog, DayMeal, DayState, TransitionResult } from "../nut
 import { EngineError } from "../nutrition/engine";
 import type { IngredientLine, Nutrients, Targets } from "../nutrition/types";
 import { getCurrentTargets, getTimezone } from "./profile";
+import { getPolicy } from "./safety";
+import type { SuggestionPolicy } from "../nutrition/safety";
 
 // ---------------------------------------------------------------------------
 // Row mapping
@@ -117,6 +119,11 @@ export async function loadDayState(tx: Tx, planId: string): Promise<DayState> {
         [ids],
       )
     : [];
+  const adjustedIds = new Set(
+    ids.length
+      ? (await tx`select distinct daily_meal_id from meal_adjustments where daily_plan_id = ${planId} and action = 'adjust' and daily_meal_id is not null`).map((r) => r.daily_meal_id as string)
+      : [],
+  );
   const logs = await tx`
     select id, daily_meal_id, description, is_unplanned, kcal, protein_g, carbs_g, fat_g, revision,
       voided_at is not null as voided, nutrition_source, confidence
@@ -139,6 +146,7 @@ export async function loadDayState(tx: Tx, planId: string): Promise<DayState> {
       origin: m.origin,
       replaces_daily_meal_id: m.replaces_daily_meal_id,
       lines: lines.filter((l) => l.daily_meal_id === m.id).map(toLine),
+      ...(adjustedIds.has(m.id) ? { adjusted: true } : {}),
     })),
     logs: logs.map<ConsumptionLog>((l) => ({
       id: l.id,
@@ -270,11 +278,27 @@ async function resolveMealId(tx: Tx, planId: string, id: string): Promise<string
   return copy?.id ?? id;
 }
 
+export interface DayContext {
+  targets: Targets;
+  policy: SuggestionPolicy;
+}
+
+function planTargets(plan: PlanRow): Targets {
+  return { calories_kcal: plan.target_calories_kcal, protein_min_g: plan.target_protein_min_g, protein_max_g: plan.target_protein_max_g };
+}
+
+/** The day's state and context without changing anything (for suggestions). */
+export async function loadDayForSuggestions(tx: Tx, userId: string, date: string) {
+  const dto = await buildDay(tx, userId, date);
+  const state: DayState = { meals: dto.meals.map(({ planned: _p, log: _l, ...m }) => m), logs: [...dto.meals.map((m) => m.log).filter((l): l is ConsumptionLog => Boolean(l)), ...dto.unplanned] };
+  return { dto, state, ctx: { targets: dto.targets, policy: await getPolicy(tx, userId) } as DayContext };
+}
+
 /** Load a day, apply an engine transition, persist the result. One transaction. */
 export async function applyToDay(
   userId: string,
   date: string,
-  fn: (state: DayState, ids: Record<string, string>) => TransitionResult,
+  fn: (state: DayState, ids: Record<string, string>, ctx: DayContext) => TransitionResult,
   mealIds: string[] = [],
 ) {
   return withUser(userId, async (tx) => {
@@ -283,7 +307,8 @@ export async function applyToDay(
     const ids: Record<string, string> = {};
     for (const id of mealIds) ids[id] = await resolveMealId(tx, plan.id, id);
     const before = await loadDayState(tx, plan.id);
-    const result = fn(before, ids);
+    const ctx: DayContext = { targets: planTargets(plan), policy: await getPolicy(tx, userId) };
+    const result = fn(before, ids, ctx);
     await persist(tx, userId, plan, before, result);
     return buildDay(tx, userId, date);
   });

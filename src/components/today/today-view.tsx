@@ -11,6 +11,7 @@ import { useMe } from "@/components/app/me-context";
 import { MealCard } from "@/components/meals/meal-card";
 import { UnplannedSheet } from "@/components/meals/meal-sheets";
 import { useDay } from "@/components/meals/use-day";
+import { AdjustBanner, AdjustSheet, useAdjustment } from "@/components/meals/ai-sheets";
 import { addDays, formatLongDate } from "@/lib/dates";
 import { kgToDisplay, weightUnit } from "@/lib/client/format";
 import type { DayDTO } from "@/lib/client/types";
@@ -21,8 +22,10 @@ export function TodayView({ initialDate }: { initialDate?: string }) {
   const [date, setDate] = useState(initialDate ?? me.today);
   const day = useDay(date);
   const [unplanned, setUnplanned] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
   const d = day.data;
   const isToday = date === me.today;
+  const adj = useAdjustment(date, d);
 
   return (
     <div className="space-y-6">
@@ -52,10 +55,11 @@ export function TodayView({ initialDate }: { initialDate?: string }) {
             <Button size="lg" variant="sea" className="h-auto flex-col gap-1 rounded-2xl py-3 text-xs sm:flex-row sm:text-sm" asChild>
               <Link href="/explore"><MapPin className="!size-5" /> Find food nearby</Link>
             </Button>
-            <Button size="lg" variant="outline" className="h-auto flex-col gap-1 rounded-2xl py-3 text-xs sm:flex-row sm:text-sm" asChild>
-              <Link href={`/assistant?date=${date}`}><SlidersHorizontal className="!size-5" /> Adjust today&apos;s plan</Link>
+            <Button size="lg" variant="outline" className="h-auto flex-col gap-1 rounded-2xl py-3 text-xs sm:flex-row sm:text-sm" onClick={() => setAdjusting(true)} disabled={d.meals.length === 0}>
+              <SlidersHorizontal className="!size-5" /> Adjust {isToday ? "today's" : "this day's"} plan
             </Button>
           </div>
+          <AdjustBanner adj={adj.data} onOpen={() => setAdjusting(true)} />
 
           <section className="space-y-3">
             <div className="flex items-baseline justify-between">
@@ -87,6 +91,9 @@ export function TodayView({ initialDate }: { initialDate?: string }) {
           <AssistantNote day={d} />
         </>
       )}
+      {d && adjusting && (
+        <AdjustSheet date={date} adj={adj.data} open onOpenChange={setAdjusting} onRefresh={() => void adj.mutate()} onApplied={(nd) => { void day.mutate(nd, { revalidate: false }); }} />
+      )}
       {d && unplanned && (
         <UnplannedSheet
           meals={d.meals}
@@ -113,8 +120,8 @@ function DayMeals({ day: d, hook }: { day: DayDTO; hook: ReturnType<typeof useDa
     return (
       <EmptyState icon={<Upload />} title={me.active_template ? "No meals planned for this day" : "Add your meal plan"} action={
         <div className="flex flex-wrap justify-center gap-2">
-          <Button asChild><Link href="/import">Import a meal plan</Link></Button>
-          <Button variant="outline" asChild><Link href="/plan/templates">Choose a plan</Link></Button>
+          <Button asChild><Link href="/plan/library">Create a plan for me</Link></Button>
+          <Button variant="outline" asChild><Link href="/import">Import a meal plan</Link></Button>
         </div>
       }>
         {me.active_template ? "Your active plan has nothing on this weekday. Log meals as you go, or add one from the weekly planner." : "Upload a PDF, Word or Excel file, or paste your plan. You can also start from a sample Mediterranean plan."}
@@ -212,7 +219,7 @@ function WeightStrip() {
   );
 }
 
-/** Deterministic, data-based note. The conversational AI assistant arrives in Phase 2. */
+/** Deterministic, data-based note. The conversational assistant lives on its own page. */
 function AssistantNote({ day: d }: { day: DayDTO }) {
   const s = d.summary;
   const upcoming = d.meals.filter((m) => m.status === "planned");
@@ -230,7 +237,7 @@ function AssistantNote({ day: d }: { day: DayDTO }) {
     const proteinOk = s.consumed.protein_g + upcomingProtein >= d.targets.protein_min_g;
     text = fits
       ? `You have ${kcal(s.remaining_kcal)} kcal left, enough for your ${names} (${kcal(upcomingKcal)} kcal). ${proteinOk ? "Protein is on track." : `Those meals bring protein to about ${Math.round(s.consumed.protein_g + upcomingProtein)} g, a little under your ${d.targets.protein_min_g} g goal.`}`
-      : `Your remaining meals add up to ${kcal(upcomingKcal)} kcal and you have ${kcal(s.remaining_kcal)} kcal left. A smaller portion of carbs or oil would close most of the gap. Smart adjustments arrive with the AI assistant.`;
+      : `Your remaining meals add up to ${kcal(upcomingKcal)} kcal and you have ${kcal(s.remaining_kcal)} kcal left. Tap “Adjust today's plan” to see slightly smaller portions that close the gap, or ask the assistant.`;
   }
   return (
     <Card className="flex gap-3 border-sea/20 bg-sea-soft/50 p-4">
@@ -238,6 +245,7 @@ function AssistantNote({ day: d }: { day: DayDTO }) {
       <div className="space-y-1">
         <p className="flex items-center gap-2 text-sm font-semibold">Nutrition assistant <Badge variant="sea">From your logged data</Badge></p>
         <p className="text-sm">{text}</p>
+        <Link href="/assistant" className="text-xs font-medium text-sea underline-offset-2 hover:underline">Ask the assistant</Link>
       </div>
     </Card>
   );

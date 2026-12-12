@@ -26,6 +26,9 @@ d("services on PostgreSQL", () => {
       ...(await import("@/lib/services/day")),
       ...(await import("@/lib/services/templates")),
       ...(await import("@/lib/services/account")),
+      ...(await import("@/lib/services/actions")),
+      ...(await import("@/lib/services/suggestions")),
+      ...(await import("@/lib/services/assistant")),
       ...(await import("@/lib/nutrition/engine")),
       ...(await import("@/lib/db/client")),
       presets: (await import("@/data/presets")).PRESETS,
@@ -41,6 +44,11 @@ d("services on PostgreSQL", () => {
         targets: preset.targets,
         preferences: preset.preferences,
         start_with: id === alice ? "sample" : "manual",
+        screening: {
+          pregnant_or_breastfeeding: false, eating_disorder_history: false, diabetes: false, glucose_lowering_medication: false,
+          kidney_disease: false, glp1_medication: false, medical_supervision: false, notes: null, accept_disclaimer: true,
+        },
+        acknowledged: true,
       });
     }
   });
@@ -137,5 +145,105 @@ d("services on PostgreSQL", () => {
     expect(data.meal_plan_templates).toHaveLength(0);
     expect(data.profile.id).toBe(bob);
     expect(data.nutrition_targets).toHaveLength(1);
+    expect(data.health_screening).toHaveLength(1);
+  });
+
+  it("refuses onboarding targets below the safe floor without supervision", async () => {
+    const [{ id }] = await admin`insert into auth.users (email) values (${`carol-${Date.now()}@example.test`}) returning id`;
+    try {
+      await expect(svc.completeOnboarding(id, null, {
+        profile: {
+          display_name: "Carol", timezone: "America/New_York", unit_system: "us", sex: "female", birth_year: 1990, height_cm: 165,
+          starting_weight_kg: 70, goal_weight_kg: 62, primary_goal: "weight_loss", theme: "system", activity_level: "light",
+        },
+        current_weight_kg: 70,
+        targets: { calories_kcal: 1000, protein_min_g: 90, protein_max_g: 110 },
+        preferences: svc.presets[0].preferences,
+        start_with: "manual",
+        screening: {
+          pregnant_or_breastfeeding: false, eating_disorder_history: false, diabetes: false, glucose_lowering_medication: false,
+          kidney_disease: false, glp1_medication: false, medical_supervision: false, notes: null, accept_disclaimer: true,
+        },
+        acknowledged: true,
+      })).rejects.toMatchObject({ status: 422 });
+      const [p] = await admin`select count(*)::int as n from health_screening where user_id = ${id}`;
+      expect(p.n).toBe(0);
+    } finally {
+      await admin`delete from auth.users where id = ${id}`;
+    }
+  });
+
+  it("logs a described meal with items and adjusts the rest of the day", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    let day = await svc.getDay(alice, today);
+    const lunch = day.meals.find((m: { slot: string }) => m.slot === "lunch");
+    const parsed = await svc.parseFood(alice, { text: "two slices of pepperoni pizza and a small coke" });
+    expect(parsed.method).toBe("reference");
+    expect(parsed.items).toHaveLength(2);
+    day = await svc.runDayAction(alice, today, {
+      action: "log_unplanned", description: "Pizza and a Coke", replaces_meal_id: lunch.id,
+      kcal: 0, protein_g: 0, carbs_g: null, fat_g: null, nutrition_source: "usda", confidence: "medium",
+      items: parsed.items.map((i: Record<string, unknown>) => ({
+        name: i.name, quantity: i.quantity, unit: i.unit, kcal: i.kcal, protein_g: i.protein_g, carbs_g: i.carbs_g, fat_g: i.fat_g,
+        nutrition_source: "usda", confidence: i.confidence, grocery_category: i.grocery_category ?? null,
+      })),
+    });
+    expect(day.summary.consumed.kcal).toBeCloseTo(parsed.totals.kcal, 0);
+    expect(day.meals.find((m: { id: string }) => m.id === lunch.id).status).toBe("replaced");
+
+    const adj = await svc.getAdjustment(alice, today);
+    expect(adj.proposal.status).toBe("adjust");
+    const ids = adj.proposal.meals.map((m: { meal_id: string }) => m.meal_id);
+    expect(ids.length).toBeGreaterThan(0);
+    const before = day.summary.planned.kcal;
+    day = await svc.runDayAction(alice, today, { action: "adjust_day", meal_ids: ids });
+    expect(day.summary.planned.kcal).toBeLessThan(before);
+    const audit = await admin`select count(*)::int as n from meal_adjustments ma join daily_meals dm on dm.id = ma.daily_meal_id where dm.id = any(${ids}) and ma.action = 'adjust'`;
+    expect(audit[0].n).toBe(ids.length);
+    const again = await svc.getAdjustment(alice, today);
+    expect(again.proposal.meals).toEqual([]);
+    expect(again.proposal.status).not.toBe("adjust");
+  });
+
+  it("suggests replacements and records the chosen option", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    const day = await svc.getDay(alice, today);
+    const dinner = day.meals.find((m: { slot: string; status: string }) => m.slot === "dinner" && m.status === "planned");
+    const s = await svc.suggestReplacements(alice, today, dinner.id, "restaurant", null);
+    expect(s.options.length).toBeGreaterThanOrEqual(3);
+    expect(s.ai_used).toBe(false);
+    const o = s.options[0];
+    const after = await svc.runDayAction(alice, today, {
+      action: "replace", meal_id: dinner.id, source: "suggestion", suggestion_id: s.suggestion_id, option_id: o.id, name: o.name, lines: o.lines,
+    });
+    const repl = after.meals.find((m: { replaces_daily_meal_id: string }) => m.replaces_daily_meal_id === dinner.id);
+    expect(repl.name).toBe(o.name);
+    const [row] = await admin`select status, chosen_option, replacement_daily_meal_id from meal_replacements where id = ${s.suggestion_id}`;
+    expect(row.status).toBe("accepted");
+    expect(row.replacement_daily_meal_id).toBe(repl.id);
+  });
+
+  it("assistant proposals change nothing until confirmed, and only once", async () => {
+    const today = (await svc.getDay(bob, "2000-01-01")).today;
+    const before = await svc.getDay(bob, today);
+    const conv = await svc.sendMessage(bob, { message: "I had 2 eggs and a slice of toast" });
+    expect(conv.method).toBe("rules");
+    const msg = conv.messages.at(-1);
+    expect(msg.pending).toHaveLength(1);
+    expect((await svc.getDay(bob, today)).summary.consumed.kcal).toBe(before.summary.consumed.kcal);
+    const r = await svc.decideAction(bob, msg.id, msg.pending[0].id, "confirm");
+    expect(r.action.status).toBe("done");
+    expect(r.day.summary.consumed.kcal).toBeGreaterThan(before.summary.consumed.kcal);
+    await expect(svc.decideAction(bob, msg.id, msg.pending[0].id, "confirm")).rejects.toMatchObject({ status: 409 });
+    await expect(svc.decideAction(alice, msg.id, msg.pending[0].id, "confirm")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("generates a plan into the import review queue", async () => {
+    const r = await svc.generatePlanForUser(bob, { style: "mediterranean", mode: "standard", seed: 3 });
+    expect(r.plan.meals.length).toBe(28);
+    expect(r.validation.issues.filter((i: { severity: string }) => i.severity === "error")).toEqual([]);
+    const [row] = await admin`select source::text, extractor, status from meal_plan_imports where id = ${r.id}`;
+    expect(row).toEqual({ source: "generated", extractor: "generator", status: "extracted" });
+    await expect(svc.generatePlanForUser(bob, { style: "mediterranean", mode: "ai" })).rejects.toMatchObject({ status: 422 });
   });
 });

@@ -18,11 +18,13 @@ export interface Me {
     primary_goal: "weight_loss" | "maintenance" | "muscle_gain" | "general_health";
     onboarding_completed_at: string | null;
     theme: "system" | "light" | "dark";
+    activity_level: "sedentary" | "light" | "moderate" | "active" | "very_active" | null;
   } | null;
   preferences: {
     preferred_cuisines: string[];
     liked_foods: string[];
     excluded_ingredients: string[];
+    allergens: string[];
     cooking_methods: string[];
     avoid_cooking_methods: string[];
     egg_styles: string[];
@@ -33,5 +35,9 @@ export interface Me {
   today: string;
   latest_weight: { weight_kg: number; measured_on: string } | null;
   active_template: { id: string; name: string } | null;
+  screening: {
+    pregnant_or_breastfeeding: boolean; eating_disorder_history: boolean; diabetes: boolean; glucose_lowering_medication: boolean;
+    kidney_disease: boolean; glp1_medication: boolean; medical_supervision: boolean; disclaimer_accepted_at: string | null;
+  };
   features: { ai: boolean; storage: boolean };
 }

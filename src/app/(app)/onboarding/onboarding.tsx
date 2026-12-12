@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useSWRConfig } from "swr";
-import { Check, Compass, FileUp, PencilLine, UtensilsCrossed } from "lucide-react";
+import { Check, Compass, FileUp, PencilLine, Sparkles, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
@@ -11,11 +11,14 @@ import {
   PreferencesFields, ProfileFields, TargetsFields, preferencesPayload, prefsToForm, profilePayload, profileToForm, targetsPayload, validateTargets,
   type PreferencesForm, type ProfileForm, type TargetsForm,
 } from "@/components/settings/forms";
+import { ScreeningFields, TargetHelper, assessForm, bodyFromForm, screeningToForm, targetsBlocked, type ScreeningForm } from "@/components/settings/safety";
 import { PRESETS } from "@/data/presets";
+import { ageFrom, MIN_AGE } from "@/lib/nutrition/safety";
 import { api } from "@/lib/client/api";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["About you", "Starting point", "Targets", "Preferences", "Your meal plan"];
+const STEPS = ["About you", "Health & safety", "Starting point", "Targets", "Preferences", "Your meal plan"];
+const TITLES = ["Tell us a little about you", "A few health questions", "Pick a starting point", "Your daily targets", "Food preferences and allergies", "How do you want to start?"];
 
 export function Onboarding() {
   const { me, refresh } = useMe();
@@ -25,7 +28,9 @@ export function Onboarding() {
   const [preset, setPreset] = useState<string | null>(null);
   const [targets, setTargets] = useState<TargetsForm>({ calories_kcal: "2000", protein_min_g: "80", protein_max_g: "120" });
   const [prefs, setPrefs] = useState<PreferencesForm>(() => prefsToForm(me.preferences));
-  const [startWith, setStartWith] = useState<"sample" | "import" | "manual">("sample");
+  const [startWith, setStartWith] = useState<"sample" | "import" | "manual" | "generate">("generate");
+  const [screening, setScreening] = useState<ScreeningForm>(() => screeningToForm(me.screening));
+  const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const { mutate: globalMutate } = useSWRConfig();
 
@@ -34,19 +39,35 @@ export function Onboarding() {
     setPreset(id);
     setTargets({ calories_kcal: String(p.targets.calories_kcal), protein_min_g: String(p.targets.protein_min_g), protein_max_g: String(p.targets.protein_max_g) });
     setPrefs(prefsToForm(p.preferences));
-    setStartWith(id === "mediterranean-weight-loss" ? "sample" : "import");
+    setStartWith(id === "mediterranean-weight-loss" ? "sample" : "generate");
+    setAck(false);
   };
 
-  const canNext = step === 0 ? Boolean(profile.timezone) : step === 1 ? preset !== null : step === 2 ? !validateTargets(targets) : true;
+  const body = bodyFromForm(profile);
+  const age = ageFrom(body.birth_year, me.today);
+  const underAge = age != null && age < MIN_AGE;
+  const assessment = assessForm(targets, body, screening, me.today);
+  const canNext =
+    step === 0 ? Boolean(profile.timezone) && Boolean(profile.birth_year) && !underAge
+    : step === 1 ? screening.accept_disclaimer
+    : step === 2 ? preset !== null
+    : step === 3 ? !validateTargets(targets) && !targetsBlocked(assessment, ack)
+    : true;
 
   async function finish() {
     setBusy(true);
     try {
       const { profile: p, current_weight_kg } = profilePayload(profile);
-      await api("/api/onboarding", { body: { profile: p, current_weight_kg, targets: targetsPayload(targets), preferences: preferencesPayload(prefs), start_with: startWith } });
+      const { accept_disclaimer, ...rest } = screening;
+      await api("/api/onboarding", {
+        body: {
+          profile: p, current_weight_kg, targets: targetsPayload(targets), preferences: preferencesPayload(prefs), start_with: startWith,
+          screening: { ...rest, accept_disclaimer }, acknowledged: ack,
+        },
+      });
       await globalMutate((key) => key !== "/api/me", undefined, { revalidate: false });
       await refresh();
-      router.replace(startWith === "import" ? "/import" : startWith === "manual" ? "/plan" : "/today");
+      router.replace(startWith === "import" ? "/import" : startWith === "manual" ? "/plan" : startWith === "generate" ? "/plan/library" : "/today");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save your setup");
     } finally {
@@ -62,10 +83,17 @@ export function Onboarding() {
       </ol>
       <Card className="p-6">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-olive">Step {step + 1} of {STEPS.length}</p>
-        <h1 className="mt-1 font-display text-2xl font-semibold">{["Tell us a little about you", "Pick a starting point", "Your daily targets", "Food preferences", "How do you want to start?"][step]}</h1>
+        <h1 className="mt-1 font-display text-2xl font-semibold">{TITLES[step]}</h1>
         <div className="mt-6">
-          {step === 0 && <ProfileFields value={profile} onChange={setProfile} />}
-          {step === 1 && (
+          {step === 0 && (
+            <>
+              <ProfileFields value={profile} onChange={setProfile} />
+              {underAge && <p className="mt-4 rounded-xl bg-terracotta-soft p-3 text-sm text-terracotta">MyMeal Compass is for adults 18 and over. Please talk to a doctor or dietitian about nutrition goals.</p>}
+              {!profile.birth_year && <p className="mt-3 text-xs text-muted">Birth year is required: the app is for adults, and it&apos;s used to suggest targets.</p>}
+            </>
+          )}
+          {step === 1 && <ScreeningFields value={screening} onChange={(v) => { setScreening(v); setAck(false); }} />}
+          {step === 2 && (
             <div className="grid gap-3">
               {PRESETS.map((p) => (
                 <button key={p.id} onClick={() => choosePreset(p.id)} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors", preset === p.id ? "border-olive bg-olive-soft/50" : "border-border hover:bg-surface-2")}>
@@ -79,11 +107,17 @@ export function Onboarding() {
               <p className="text-xs text-muted">You can change everything later in Settings.</p>
             </div>
           )}
-          {step === 2 && <TargetsFields value={targets} onChange={setTargets} />}
-          {step === 3 && <PreferencesFields value={prefs} onChange={setPrefs} />}
-          {step === 4 && (
+          {step === 3 && (
+            <div className="space-y-5">
+              <TargetHelper body={body} screening={screening} today={me.today} targets={targets} onUse={(t) => { setTargets(t); setAck(false); }} acknowledged={ack} onAcknowledge={setAck} />
+              <TargetsFields value={targets} onChange={(t) => { setTargets(t); setAck(false); }} />
+            </div>
+          )}
+          {step === 4 && <PreferencesFields value={prefs} onChange={setPrefs} />}
+          {step === 5 && (
             <div className="grid gap-3">
               {([
+                ["generate", Sparkles, "Create a plan for me", "Pick a style (Mediterranean, high-protein, vegetarian…) and get a 7-day plan sized to your targets and allergies. You review it before it's used."],
                 ["import", FileUp, "Import my own plan", "Upload a PDF, Word, Excel or image of your weekly plan, or paste it. You'll review it before it's used."],
                 ["sample", UtensilsCrossed, "Use the sample Mediterranean plan", "7 days, 28 Greek and Turkish-inspired meals at about 1,750 kcal and 128 g protein a day."],
                 ["manual", PencilLine, "I'll add meals myself", "Start with an empty plan and log meals as you go."],

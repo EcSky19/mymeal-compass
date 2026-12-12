@@ -63,7 +63,8 @@ export function plannedTotals(lines: IngredientLine[]): Nutrients {
 }
 
 export interface ConsumedItem extends Nutrients {
-  ingredient_id: string;
+  /** null for items of an unplanned log (no planned ingredient behind them). */
+  ingredient_id: string | null;
   name: string;
   planned_quantity: number;
   consumed_quantity: number; // in the line's unit

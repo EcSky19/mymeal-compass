@@ -4,7 +4,6 @@ import { Heart, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { Badge } from "@/components/ui/badge";
 import { useApi } from "@/lib/client/api";
 import type { DayMealDTO } from "@/lib/client/types";
 import { portion, SLOT_LABEL } from "@/lib/client/format";
@@ -12,6 +11,9 @@ import { plannedTotals, scaleLine } from "@/lib/nutrition/calc";
 import { compatibleUnits, formatQuantity } from "@/lib/nutrition/units";
 import { categorizeIngredient } from "@/lib/nutrition/categorize";
 import { kcal } from "@/lib/utils";
+import { checkMeal } from "@/lib/nutrition/allergens";
+import { useMe } from "@/components/app/me-context";
+import { DescribeFood, SuggestionsTab, type LoggedItem } from "./ai-sheets";
 
 type Line = DayMealDTO["lines"][number];
 
@@ -237,17 +239,23 @@ interface Favorite { id: string; name: string; slot: string | null; ingredients:
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+export type ReplaceSubmit =
+  | { source: "plan" | "favorite" | "manual"; name: string; instructions: string | null; lines: ReturnType<typeof fromEditable>[] }
+  | { source: "suggestion"; name: string; instructions: string | null; lines: NonNullable<ReturnType<typeof fromEditable>>[]; suggestion_id?: string; option_id: string };
+
 export function ReplaceSheet({
-  meal, templateId, open, onOpenChange, onSubmit, busy,
+  meal, date, templateId, open, onOpenChange, onSubmit, busy,
 }: {
   meal: DayMealDTO;
+  date: string;
   templateId: string | null;
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  onSubmit: (r: { source: "plan" | "favorite" | "manual"; name: string; instructions: string | null; lines: ReturnType<typeof fromEditable>[] }) => void;
+  onSubmit: (r: ReplaceSubmit) => void;
   busy: boolean;
 }) {
-  const [tab, setTab] = useState<"plan" | "favorite" | "manual">("plan");
+  const { me } = useMe();
+  const [tab, setTab] = useState<"suggest" | "plan" | "favorite" | "manual">("suggest");
   const { data: template } = useApi<{ meals: TemplateMeal[] }>(open && templateId ? `/api/templates/${templateId}` : null);
   const { data: favorites } = useApi<Favorite[]>(open ? "/api/favorites" : null);
   const [name, setName] = useState("");
@@ -283,21 +291,26 @@ export function ReplaceSheet({
       }
     >
       <div className="mb-4 flex gap-1 rounded-full bg-surface-2 p-1 text-sm">
-        {(["plan", "favorite", "manual"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`flex-1 rounded-full px-3 py-1.5 font-medium ${tab === t ? "bg-surface shadow-sm" : "text-muted"}`}>
-            {t === "plan" ? "From my plan" : t === "favorite" ? "Favorites" : "Enter manually"}
+        {(["suggest", "plan", "favorite", "manual"] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t)} className={`flex-1 rounded-full px-2 py-1.5 font-medium ${tab === t ? "bg-surface shadow-sm" : "text-muted"}`}>
+            {t === "suggest" ? "Suggestions" : t === "plan" ? "My plan" : t === "favorite" ? "Favorites" : "Manual"}
           </button>
         ))}
       </div>
+      {tab === "suggest" && (
+        <SuggestionsTab meal={meal} date={date} busy={busy} onPick={(r) => onSubmit({ ...r, lines: r.lines.map((l) => ({ ...l, portion_text: l.portion_text ?? null, grams: l.grams ?? null, grocery_category: l.grocery_category ?? "other" })) })} />
+      )}
       {tab === "plan" && (
         <ul className="space-y-2">
           {!templateId && <p className="text-sm text-muted">No active meal plan. Import or choose one first.</p>}
-          {unique.slice(0, 20).map((m) => (
+          {unique.slice(0, 20).map((m) => {
+            const hit = checkMeal({ name: m.name, lines: m.lines }, { allergens: me.preferences?.allergens ?? [] }).allergens[0];
+            return (
             <li key={m.id}>
               <button disabled={busy} onClick={() => pick("plan", m.name, m.lines, m.instructions)} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-border p-3 text-left hover:bg-surface-2">
                 <div>
                   <p className="text-sm font-medium">{m.name}</p>
-                  <p className="text-xs text-muted">{SLOT_LABEL[m.slot]} · {DAYS[m.day_of_week - 1]}</p>
+                  <p className="text-xs text-muted">{SLOT_LABEL[m.slot]} · {DAYS[m.day_of_week - 1]}{hit ? <span className="text-terracotta"> · contains {hit.label.toLowerCase()}</span> : null}</p>
                 </div>
                 <div className="text-right text-xs">
                   <p className="font-semibold">{kcal(m.planned.kcal)} kcal</p>
@@ -305,7 +318,8 @@ export function ReplaceSheet({
                 </div>
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {tab === "favorite" && (
@@ -333,7 +347,7 @@ export function ReplaceSheet({
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grilled sea bass with rice" />
           </Field>
           <LineEditor lines={lines} onChange={setLines} />
-          <p className="text-xs text-muted">Values you enter are labelled &ldquo;Entered by you&rdquo;. AI suggestions arrive with the assistant in the next phase.</p>
+          <p className="text-xs text-muted">Values you enter are labelled &ldquo;Entered by you&rdquo;.</p>
         </div>
       )}
     </Sheet>
@@ -429,10 +443,16 @@ export function ServingSheet({ meal, open, onOpenChange, onScale, onEdit, busy }
 // Log unplanned meal (manual entry; natural-language AI logging is Phase 2)
 // ---------------------------------------------------------------------------
 
+export interface UnplannedSubmit {
+  description: string; kcal: number; protein_g: number; carbs_g: number | null; fat_g: number | null; replaces_meal_id: string | null; items?: LoggedItem[];
+}
+
 export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
   meals: DayMealDTO[]; open: boolean; onOpenChange: (o: boolean) => void; busy: boolean;
-  onSubmit: (v: { description: string; kcal: number; protein_g: number; carbs_g: number | null; fat_g: number | null; replaces_meal_id: string | null }) => void;
+  onSubmit: (v: UnplannedSubmit) => void;
 }) {
+  const [mode, setMode] = useState<"describe" | "numbers">("describe");
+  const [described, setDescribed] = useState<{ description: string; items: LoggedItem[] } | null>(null);
   const [description, setDescription] = useState("");
   const [k, setK] = useState("");
   const [p, setP] = useState("");
@@ -440,7 +460,15 @@ export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
   const [f, setF] = useState("");
   const [replaces, setReplaces] = useState("");
   const replaceable = meals.filter((m) => m.status === "planned");
-  const valid = description.trim() && num(k) != null && num(k)! >= 0 && num(p) != null && num(p)! >= 0;
+  const valid = mode === "describe" ? Boolean(described) : description.trim() && num(k) != null && num(k)! >= 0 && num(p) != null && num(p)! >= 0;
+  const submit = () => {
+    if (mode === "describe" && described) {
+      const t = described.items.reduce((a, i) => ({ kcal: a.kcal + i.kcal, protein_g: a.protein_g + i.protein_g }), { kcal: 0, protein_g: 0 });
+      onSubmit({ description: described.description.slice(0, 500), kcal: t.kcal, protein_g: t.protein_g, carbs_g: null, fat_g: null, replaces_meal_id: replaces || null, items: described.items });
+    } else {
+      onSubmit({ description: description.trim(), kcal: num(k)!, protein_g: num(p)!, carbs_g: num(c), fat_g: num(f), replaces_meal_id: replaces || null });
+    }
+  };
   return (
     <Sheet
       open={open}
@@ -450,36 +478,37 @@ export function UnplannedSheet({ meals, open, onOpenChange, onSubmit, busy }: {
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button
-            loading={busy}
-            disabled={!valid}
-            onClick={() => onSubmit({ description: description.trim(), kcal: num(k)!, protein_g: num(p)!, carbs_g: num(c), fat_g: num(f), replaces_meal_id: replaces || null })}
-          >
-            Log meal
-          </Button>
+          <Button loading={busy} disabled={!valid} onClick={submit}>Log meal</Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label="What did you eat?">
-          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Two slices of pepperoni pizza and a small Coke" className="min-h-16" />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Calories (kcal)"><Input inputMode="decimal" value={k} onChange={(e) => setK(e.target.value)} /></Field>
-          <Field label="Protein (g)"><Input inputMode="decimal" value={p} onChange={(e) => setP(e.target.value)} /></Field>
-          <Field label="Carbs (g)" hint="Optional"><Input inputMode="decimal" value={c} onChange={(e) => setC(e.target.value)} /></Field>
-          <Field label="Fat (g)" hint="Optional"><Input inputMode="decimal" value={f} onChange={(e) => setF(e.target.value)} /></Field>
+        <div className="flex gap-1 rounded-full bg-surface-2 p-1 text-sm">
+          {(["describe", "numbers"] as const).map((t) => (
+            <button key={t} onClick={() => setMode(t)} className={`flex-1 rounded-full px-3 py-1.5 font-medium ${mode === t ? "bg-surface shadow-sm" : "text-muted"}`}>
+              {t === "describe" ? "Describe it" : "Enter numbers"}
+            </button>
+          ))}
         </div>
+        {mode === "describe" ? <DescribeFood onReady={setDescribed} /> : (
+          <>
+            <Field label="What did you eat?">
+              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Chicken gyro from the food truck" className="min-h-16" />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Calories (kcal)"><Input inputMode="decimal" value={k} onChange={(e) => setK(e.target.value)} /></Field>
+              <Field label="Protein (g)"><Input inputMode="decimal" value={p} onChange={(e) => setP(e.target.value)} /></Field>
+              <Field label="Carbs (g)" hint="Optional"><Input inputMode="decimal" value={c} onChange={(e) => setC(e.target.value)} /></Field>
+              <Field label="Fat (g)" hint="Optional"><Input inputMode="decimal" value={f} onChange={(e) => setF(e.target.value)} /></Field>
+            </div>
+          </>
+        )}
         <Field label="Did it replace a planned meal?">
           <Select value={replaces} onChange={(e) => setReplaces(e.target.value)}>
             <option value="">No, it was in addition to my plan</option>
             {replaceable.map((m) => <option key={m.id} value={m.id}>Instead of {SLOT_LABEL[m.slot].toLowerCase()}: {m.name}</option>)}
           </Select>
         </Field>
-        <div className="flex items-start gap-2 rounded-2xl bg-sea-soft p-3 text-xs text-sea">
-          <Badge variant="sea">Coming next</Badge>
-          <span>Describe a meal in plain words and AI will estimate it for you, with a clear confidence level, in the next release.</span>
-        </div>
       </div>
     </Sheet>
   );

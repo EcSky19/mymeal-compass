@@ -40,12 +40,13 @@ export function TemplatesList() {
           <p className="text-sm text-muted">Save several weekly plans and switch between them. Your history is never changed.</p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" asChild><Link href="/plan/library"><Sparkles /> Create a plan for me</Link></Button>
           <Button variant="outline" loading={busy === "sample"} onClick={() => run("sample", () => api("/api/templates/sample", { body: {} }), "Sample plan added.")}><Sparkles /> Add sample plan</Button>
           <Button asChild><Link href="/import"><FileUp /> Import a plan</Link></Button>
         </div>
       </div>
       {error && !data ? <ErrorState error={error} onRetry={() => mutate()} /> : !data ? <Skeleton className="h-40" /> : data.length === 0 ? (
-        <EmptyState icon={<FileUp />} title="No meal plans yet" action={<Button asChild><Link href="/import">Import your plan</Link></Button>}>Import a plan from a file or text, or add the sample Mediterranean plan.</EmptyState>
+        <EmptyState icon={<FileUp />} title="No meal plans yet" action={<div className="flex flex-wrap justify-center gap-2"><Button asChild><Link href="/plan/library">Create a plan for me</Link></Button><Button variant="outline" asChild><Link href="/import">Import your plan</Link></Button></div>}>Create a plan from your targets and preferences, import your own, or add the sample Mediterranean plan.</EmptyState>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {data.map((t) => (

@@ -6,4 +6,6 @@ URL="${DATABASE_URL:?Set DATABASE_URL}"
 DB="${URL##*/}"; ADMIN="${URL%/*}/postgres"
 psql "$ADMIN" -tc "select 1 from pg_database where datname='$DB'" | grep -q 1 || psql "$ADMIN" -c "create database \"$DB\""
 psql "$URL" -v ON_ERROR_STOP=1 -q -f scripts/local-db/supabase-stub.sql -f supabase/migrations/0001_init.sql
+# 0002_storage.sql needs Supabase Storage and is skipped locally.
+for f in supabase/migrations/0003_*.sql; do psql "$URL" -v ON_ERROR_STOP=1 -q -f "$f"; done
 echo "Local database ready: $URL"

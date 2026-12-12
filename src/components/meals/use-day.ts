@@ -16,6 +16,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   edit: "Today's meal updated.",
   log_unplanned: "Logged. Your remaining totals are updated.",
   void_log: "Removed.",
+  adjust_day: "Today's plan adjusted.",
 };
 
 /** Day data + mutations that keep the SWR cache in sync with the server's response. */

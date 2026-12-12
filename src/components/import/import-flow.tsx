@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, ClipboardPaste, FileUp, Info, PencilLine, Plus, Trash2 } from "lucide-react";
@@ -17,7 +18,7 @@ import { cn, kcal } from "@/lib/utils";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-interface ImportResult { id: string; plan: ExtractedPlan; validation: PlanValidation; extractor: string; unparsed: string[] }
+export interface ImportResult { id: string; plan: ExtractedPlan; validation: PlanValidation; extractor: string; unparsed: string[] }
 
 export function ImportFlow() {
   const { me } = useMe();
@@ -76,6 +77,7 @@ export function ImportFlow() {
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-olive">Meal plan import</p>
         <h1 className="font-display text-3xl font-semibold">Import your meal plan</h1>
         <p className="text-sm text-muted">We&apos;ll pull out each day, meal, ingredient, portion and nutrition value. You review everything before it&apos;s used.</p>
+        <p className="mt-1 text-sm">No plan yet? <Link href="/plan/library" className="font-medium text-olive underline-offset-2 hover:underline">Create one for me</Link> from your targets and preferences.</p>
       </div>
       <div className="flex gap-1 rounded-full bg-surface-2 p-1 text-sm">
         {([["file", FileUp, "Upload a file"], ["text", ClipboardPaste, "Paste text"], ["manual", PencilLine, "Enter manually"]] as const).map(([id, Icon, label]) => (
@@ -115,7 +117,7 @@ export function ImportFlow() {
   );
 }
 
-function Review({ initial, onCancel }: { initial: ImportResult; onCancel: () => void }) {
+export function Review({ initial, onCancel }: { initial: ImportResult; onCancel: () => void }) {
   const { me, refresh } = useMe();
   const router = useRouter();
   const [plan, setPlan] = useState<ExtractedPlan>(initial.plan);
@@ -152,7 +154,7 @@ function Review({ initial, onCancel }: { initial: ImportResult; onCancel: () => 
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-olive">Review before activating</p>
         <Input className="mt-1 h-12 font-display text-xl font-semibold md:text-2xl" value={plan.name} onChange={(e) => setPlan({ ...plan, name: e.target.value })} aria-label="Plan name" />
         <p className="mt-1 text-xs text-muted">
-          Read by {initial.extractor === "openai" ? "AI (OpenAI)" : initial.extractor === "manual" ? "you" : "our table reader"} · {validation.imported_line_count} values from your document · {validation.estimated_line_count} estimated or entered
+          Read by {initial.extractor === "openai" ? "AI (OpenAI)" : initial.extractor === "manual" ? "you" : initial.extractor === "generator" ? "the plan generator (USDA reference values)" : initial.extractor === "openai-generator" ? "AI, re-checked against USDA reference values" : "our table reader"} · {validation.imported_line_count} values from your document · {validation.estimated_line_count} estimated or entered
         </p>
       </div>
 

@@ -8,7 +8,7 @@ const USER_TABLES = [
   "user_preferences", "nutrition_targets", "meal_plan_imports", "meal_plan_templates", "meals", "meal_ingredients",
   "daily_meal_plans", "daily_meals", "daily_meal_ingredients", "consumption_logs", "consumption_log_items",
   "meal_replacements", "meal_adjustments", "weight_measurements", "body_measurements", "activity_logs", "grocery_lists",
-  "grocery_list_items", "favorite_meals", "ai_conversations", "ai_messages", "weekly_reports",
+  "grocery_list_items", "favorite_meals", "ai_conversations", "ai_messages", "weekly_reports", "health_screening",
 ] as const;
 
 /** Every row the user owns, as JSON. RLS guarantees only their rows are read. */

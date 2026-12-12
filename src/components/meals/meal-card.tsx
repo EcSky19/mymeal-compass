@@ -12,7 +12,9 @@ import { formatTime } from "@/lib/dates";
 import { portion, SLOT_LABEL, SOURCE_LABEL, STATUS_LABEL } from "@/lib/client/format";
 import { cn, kcal } from "@/lib/utils";
 import { MealIllustration } from "./meal-illustration";
-import { PortionSheet, ReplaceSheet, RescheduleSheet, ServingSheet, type fromEditable } from "./meal-sheets";
+import { useMe } from "@/components/app/me-context";
+import { checkMeal } from "@/lib/nutrition/allergens";
+import { PortionSheet, ReplaceSheet, RescheduleSheet, ServingSheet, type fromEditable, type ReplaceSubmit } from "./meal-sheets";
 
 export type MealAction =
   | { action: "complete"; meal_id: string; consumption?: { ingredient_id: string; quantity: number; unit?: string }[] }
@@ -20,7 +22,7 @@ export type MealAction =
   | { action: "reschedule"; meal_id: string; time: string | null }
   | { action: "scale"; meal_id: string; factor: number }
   | { action: "edit"; meal_id: string; name?: string; lines?: NonNullable<ReturnType<typeof fromEditable>>[] }
-  | { action: "replace"; meal_id: string; source: "plan" | "favorite" | "manual"; name: string; instructions: string | null; lines: ReturnType<typeof fromEditable>[] };
+  | ({ action: "replace"; meal_id: string } & ReplaceSubmit);
 
 const STATUS_VARIANT: Record<string, "default" | "sea" | "warn" | "muted" | "outline"> = {
   planned: "outline", completed: "default", partial: "sea", modified: "sea", replaced: "muted", skipped: "warn",
@@ -39,6 +41,8 @@ export function MealCard({
   onMove: (toDate: string, slot: string) => Promise<boolean>;
   onFavorite: () => void;
 }) {
+  const { me } = useMe();
+  const allergenHits = checkMeal(meal, { allergens: me.preferences?.allergens ?? [] }).allergens;
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState<null | "portion" | "replace" | "reschedule" | "serving">(null);
   const eaten = Boolean(meal.log);
@@ -85,6 +89,7 @@ export function MealCard({
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <Badge variant={STATUS_VARIANT[meal.status]}>{STATUS_LABEL[meal.status]}</Badge>
               {isReplacement && <Badge variant="muted">{meal.origin === "unplanned" ? "Unplanned" : "Replacement"}</Badge>}
+              {allergenHits.length > 0 && <Badge variant="warn" title={allergenHits.map((h) => `${h.label}: ${h.term}`).join(", ")}>Contains {allergenHits.map((h) => h.label.toLowerCase()).join(", ")}</Badge>}
             </div>
           </div>
           <div className="shrink-0 text-right">
@@ -156,7 +161,7 @@ export function MealCard({
         <PortionSheet meal={meal} open onOpenChange={(o) => !o && close()} busy={busy} onSubmit={(consumption) => run({ action: "complete", meal_id: meal.id, consumption })} />
       )}
       {sheet === "replace" && (
-        <ReplaceSheet meal={meal} templateId={templateId} open onOpenChange={(o) => !o && close()} busy={busy} onSubmit={(r) => run({ action: "replace", meal_id: meal.id, ...r })} />
+        <ReplaceSheet meal={meal} date={date} templateId={templateId} open onOpenChange={(o) => !o && close()} busy={busy} onSubmit={(r) => run({ action: "replace", meal_id: meal.id, ...r })} />
       )}
       {sheet === "reschedule" && (
         <RescheduleSheet
