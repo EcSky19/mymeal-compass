@@ -27,7 +27,7 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 11. [Database and migrations](#database-and-migrations)
 12. [Supabase setup](#supabase-setup)
 13. [API configuration](#api-configuration-openai-usda-google)
-14. [Deploying to Vercel](#deploying-to-vercel)
+14. [Self-hosting on your own server](#self-hosting-on-your-own-server) · [Deploying to Vercel](#deploying-to-vercel)
 15. [Installing on a phone](#installing-on-a-phone-pwa)
 16. [API reference](#api-reference)
 17. [Testing](#testing)
@@ -373,6 +373,8 @@ Every ingredient line carries `nutrition_source` (`imported`, `usda`, `open_food
 │   │   ├── auth/, supabase/       session helpers
 │   │   └── api.ts, env.ts, dates.ts, validators.ts
 │   └── proxy.ts                   session refresh + auth redirect
+├── Dockerfile                     production image (Next.js standalone)
+├── deploy/                        self-hosting: docker-compose.yml, deploy.sh, Nginx site, scheduler
 ├── supabase/migrations/           0001_init.sql, 0002_storage.sql, 0003_phase2.sql, 0004_phase4.sql
 └── tests/
     ├── fixtures/                  sample-mediterranean-plan.pdf
@@ -512,6 +514,107 @@ The `on_auth_user_created` trigger creates the profile and preferences rows on s
 
 ---
 
+## Self-hosting on your own server
+
+Runs the app in Docker on any Linux server (tested for Ubuntu 24.04 with Docker), behind the Nginx you already have, with a **hosted Supabase** project for the database, sign-in and file storage. Everything is in [`deploy/`](deploy):
+
+| File | What it is |
+| --- | --- |
+| [`Dockerfile`](Dockerfile) | Production image: Next.js standalone server, runs as a non-root user, health check on `/api/health` |
+| [`deploy/docker-compose.yml`](deploy/docker-compose.yml) | `app` (listens on `127.0.0.1:3710` only) and `scheduler` |
+| [`deploy/scheduler/`](deploy/scheduler) | Calls `/api/cron/notifications` every 15 minutes and `/api/cron/reports` on Mondays 06:00 UTC, backs up the database nightly at 03:30 UTC, and applies migrations |
+| [`deploy/nginx.conf.example`](deploy/nginx.conf.example) | Nginx site for the domain (certbot adds HTTPS) |
+| [`deploy/deploy.sh`](deploy/deploy.sh) | `init`, `nginx`, `migrate`, deploy, `backup`, `logs`, `status`, `restart`, `stop` |
+| [`deploy/.env.example`](deploy/.env.example) | Settings template; `init` copies it to `deploy/.env` (git-ignored, chmod 600) |
+
+Resource use: about 50–300 MB of RAM for the app and a few MB for the scheduler while running (memory limits are 640 MB and 128 MB). **Building** the image needs about 1.5 GB of RAM for a few minutes and about 2 GB of disk.
+
+### 1. DNS
+
+Add an **A record** for the subdomain (for example `mymealcompass` in `mingly.ai`) pointing to the server's IPv4 address. If you also add an **AAAA** record, it must point to the server's IPv6 address. Check with `dig +short mymealcompass.mingly.ai`.
+
+### 2. Prepare the server (once)
+
+```bash
+# A 2 GB swap file, so the build can't push other services out of memory (skip if `swapon --show` lists one)
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+# Certbot for the HTTPS certificate
+sudo apt update && sudo apt install -y certbot python3-certbot-nginx git
+
+# Get the code. The repository is private: use a GitHub fine-grained token with read-only
+# "Contents" access to this repository as the password, or add a deploy key.
+sudo mkdir -p /opt && cd /opt
+git clone https://github.com/EcSky19/mymeal-compass.git
+cd mymeal-compass
+```
+
+### 3. Create the Supabase project
+
+1. At [supabase.com](https://supabase.com), create a project (pick the region nearest the server, e.g. Central EU for Hetzner Germany/Finland) and save the database password.
+2. **Project Settings → API:** copy the Project URL, the `anon` key and the `service_role` key.
+3. **Connect** (top bar) → connection strings: copy the **Transaction pooler** URI (port 6543) and the **Session pooler** URI (port 5432), and put your database password into both.
+4. **Authentication → URL Configuration:** Site URL `https://mymealcompass.mingly.ai`; Redirect URLs `https://mymealcompass.mingly.ai/auth/callback`.
+5. **Authentication → Emails → SMTP settings:** Supabase's built-in email only sends a few messages an hour. For real users, add your own SMTP (Resend, Postmark, Amazon SES, Brevo...).
+
+### 4. Configure
+
+```bash
+./deploy/deploy.sh init mymealcompass.mingly.ai
+nano deploy/.env
+```
+
+`init` creates `deploy/.env` with a random `CRON_SECRET` and push-notification keys, and checks RAM, swap, disk and the port. Paste in:
+
+| Setting | From |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Step 3.2 |
+| `DATABASE_URL` | Transaction pooler URI (6543) |
+| `BACKUP_DATABASE_URL` | Session pooler URI (5432); leave empty to turn off backups |
+| `OPENAI_API_KEY`, `USDA_FDC_API_KEY`, `GOOGLE_MAPS_API_KEY` | Optional, see [API configuration](#api-configuration-openai-usda-google) |
+| `APP_PORT` | Default `3710`; change it if another service uses that port |
+
+### 5. Create the database tables
+
+```bash
+./deploy/deploy.sh migrate
+```
+
+This applies `supabase/migrations/0001…0004` in order, each in one transaction, and records them in `public._mmc_migrations`, so running it again only applies new files. If you already ran some files in the Supabase SQL editor, record them instead of running them again: `./deploy/deploy.sh migrate --mark 0001_init.sql`.
+
+### 6. Start the app
+
+```bash
+./deploy/deploy.sh --no-pull
+```
+
+It builds the images (a few minutes the first time), starts them, and waits until the health check passes. `curl -s http://127.0.0.1:3710/api/health` should print `{"ok":true}`.
+
+### 7. Nginx and HTTPS
+
+```bash
+./deploy/deploy.sh nginx
+```
+
+This writes `/etc/nginx/sites-available/<domain>` from [`deploy/nginx.conf.example`](deploy/nginx.conf.example) (proxy to `127.0.0.1:3710`, 12 MB uploads, `/api/cron/` hidden from the internet), enables it, checks the config with `nginx -t`, reloads Nginx without touching your other sites, and runs `certbot --nginx -d <domain> --redirect` for the certificate and automatic renewal. Then open `https://mymealcompass.mingly.ai` and create an account.
+
+### Everyday operations
+
+| Task | Command |
+| --- | --- |
+| Deploy the latest `main` | `./deploy/deploy.sh` (pull, rebuild, restart, health check) |
+| New migration after an update | `./deploy/deploy.sh migrate` |
+| Logs | `./deploy/deploy.sh logs app` or `logs scheduler` |
+| Status | `./deploy/deploy.sh status` |
+| Run reminders or reports now | `./deploy/deploy.sh run-job notifications` / `run-job reports` |
+| Back up now | `./deploy/deploy.sh backup` |
+| Roll back | `git checkout <previous-commit> && ./deploy/deploy.sh --no-pull` |
+
+**Backups** are written to `deploy/backups/db-<date>.dump` (the `public` and `auth` schemas, custom format) and kept for `BACKUP_KEEP_DAYS` (14). Uploaded files stay in Supabase Storage. Copy the folder off the server now and then (for example to a Hetzner Storage Box). To restore into a fresh Supabase project, run the migrations there first, then load the data with triggers paused (the approach in Supabase's migration guide): `PGOPTIONS="-c session_replication_role=replica" pg_restore --data-only --no-owner -d "<session pooler URL>" deploy/backups/db-<date>.dump`. The backup itself was tested here; this restore command wasn't tested against Supabase, so try it on a spare project before you need it.
+
+---
+
 ## Deploying to Vercel
 
 1. Push the repository to GitHub (already done for this repo).
@@ -532,6 +635,7 @@ Two endpoints do the background work. Both need `CRON_SECRET` and answer `401` w
 
 - **Vercel Pro:** add a `vercel.json` with `"crons": [{ "path": "/api/cron/notifications", "schedule": "*/15 * * * *" }, { "path": "/api/cron/reports", "schedule": "0 6 * * 1" }]`. Vercel sends `CRON_SECRET` automatically.
 - **Vercel Hobby** only runs crons once a day, which is enough for reports but not reminders. Use any external scheduler (cron-job.org, GitHub Actions, a server's crontab) to call the notifications URL every 15 minutes with the header `Authorization: Bearer <CRON_SECRET>`.
+- **Self-hosting with [`deploy/`](#self-hosting-on-your-own-server):** the `scheduler` container already runs both jobs.
 - Without a scheduler the app still works: reports can be prepared from the Reports page, and reminders just don't fire.
 
 **Checklist before sharing publicly**
@@ -647,6 +751,7 @@ curl -X POST https://<host>/api/day/2026-12-12/actions \
 | `GET`/`POST` | `/api/integrations/health/tokens` | List / create an Apple Health sync token (shown once) |
 | `DELETE` | `/api/integrations/health/tokens/{id}` | Revoke a token |
 | `POST` | `/api/integrations/health` | `Authorization: Bearer <token>`, `{ samples: [{ type, value, unit?, date, id? }] }` (max 500, 60 calls/hour). See [docs/APPLE_HEALTH.md](docs/APPLE_HEALTH.md) |
+| `GET` | `/api/health` | `{ ok: true }` when the app and database are up (no user data) |
 | `GET` | `/api/cron/notifications`, `/api/cron/reports` | Scheduled jobs (`Authorization: Bearer <CRON_SECRET>`) |
 | `GET`/`POST` | `/api/assistant` | Load a conversation / send a message |
 | `GET` | `/api/places/status` | Whether Places is configured (`google`, `demo` or `off`) and whether AI menu lookup is available |
@@ -780,6 +885,7 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 | `npm run test:integration` | Integration tests (needs `TEST_DATABASE_URL`) |
 | `npm run typecheck` | TypeScript check |
 | `npm run lint` | ESLint |
+| `./deploy/deploy.sh …` | Self-hosting: init, nginx, migrate, deploy, backup, logs (see [Self-hosting](#self-hosting-on-your-own-server)) |
 | `npm run db:local` | Create a local database with the schema (needs `DATABASE_URL`) |
 | `npm run build:sample` | Regenerate `src/data/sample-mediterranean-plan.json` from the sample PDF (fails if any total doesn't match) |
 | `node scripts/build-icons.mjs` | Regenerate PWA icons from `public/icons/icon.svg` |

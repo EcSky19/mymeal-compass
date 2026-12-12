@@ -1,0 +1,34 @@
+# Nginx site for MyMeal Compass. ./deploy/deploy.sh nginx installs this with your domain and port,
+# or by hand:
+#   sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/mymealcompass.mingly.ai
+#   sudo ln -s /etc/nginx/sites-available/mymealcompass.mingly.ai /etc/nginx/sites-enabled/
+#   sudo nginx -t && sudo systemctl reload nginx
+#   sudo certbot --nginx -d mymealcompass.mingly.ai --redirect   # HTTPS + automatic renewal
+# Certbot adds the "listen 443 ssl" lines and the certificate paths to this file.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mymealcompass.mingly.ai;
+
+    client_max_body_size 12m;          # meal plan and photo uploads (app limit 10 MB)
+
+    location / {
+        proxy_pass http://127.0.0.1:3710;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 120s;       # AI requests can take a while
+        proxy_buffering off;
+    }
+
+    # Scheduled-job endpoints are called from inside Docker; no need to expose them publicly.
+    location /api/cron/ {
+        return 404;
+    }
+}

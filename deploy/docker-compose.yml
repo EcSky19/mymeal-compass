@@ -1,0 +1,58 @@
+# MyMeal Compass on your own server, with a hosted Supabase project.
+# Use deploy/deploy.sh (it reads deploy/.env). Your existing Nginx proxies the domain to
+# 127.0.0.1:${APP_PORT}; see deploy/nginx.conf.example.
+name: mymeal-compass
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        # Compiled into the browser bundle, so they're needed at build time.
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Set NEXT_PUBLIC_SUPABASE_URL in deploy/.env}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?Set NEXT_PUBLIC_SUPABASE_ANON_KEY in deploy/.env}
+        NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
+    image: mymeal-compass:latest
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env}
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?Set SUPABASE_SERVICE_ROLE_KEY in deploy/.env}
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      CRON_SECRET: ${CRON_SECRET:?Set CRON_SECRET in deploy/.env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      USDA_FDC_API_KEY: ${USDA_FDC_API_KEY:-}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+    ports:
+      # Only reachable from the server itself; Nginx handles the public side and HTTPS.
+      - "127.0.0.1:${APP_PORT:-3710}:3000"
+    mem_limit: 640m
+    restart: unless-stopped
+    logging: *logging
+
+  # Reminders every 15 minutes, weekly reports, nightly database backup; also runs migrations.
+  scheduler:
+    build: ./scheduler
+    image: mymeal-compass-scheduler:latest
+    environment:
+      CRON_SECRET: ${CRON_SECRET}
+      APP_URL: http://app:3000
+      DATABASE_URL: ${DATABASE_URL}
+      # Backups need a session connection: Supabase "Session pooler" (port 5432) or the direct URL.
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ../supabase/migrations:/migrations:ro
+    depends_on: [app]
+    mem_limit: 128m
+    restart: unless-stopped
+    logging: *logging
