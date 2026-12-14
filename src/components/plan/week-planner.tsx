@@ -41,7 +41,7 @@ export function WeekPlanner() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-olive">Weekly meal plan</p>
           <h1 className="font-display text-3xl font-semibold">{formatShortDate(start)} – {formatShortDate(addDays(start, 6))}</h1>
-          {me.active_template && <p className="text-sm text-muted">Active plan: {me.active_template.name}</p>}
+          {me.active_template && <p className="text-sm text-muted">Active plan: {me.active_template.name}{me.active_template.starts_on && me.active_template.starts_on > me.today ? ` (starts ${formatShortDate(me.active_template.starts_on)})` : ""}{me.active_template.repeats_weekly === false ? ", one week only" : ""}</p>}
         </div>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" aria-label="Previous week" onClick={() => setStart(addDays(start, -7))}><ChevronLeft /></Button>

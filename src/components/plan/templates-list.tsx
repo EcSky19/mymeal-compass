@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { Archive, CheckCircle2, Copy, FileUp, Sparkles } from "lucide-react";
+import { Archive, CalendarClock, CheckCircle2, Copy, FileUp, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,11 +10,13 @@ import { toast } from "@/components/ui/toast";
 import { useMe } from "@/components/app/me-context";
 import { api, useApi } from "@/lib/client/api";
 import { kcal } from "@/lib/utils";
+import { ScheduleSheet, scheduleLabel, type PlanScheduleDTO } from "./schedule";
 
-interface T { id: string; name: string; description: string | null; status: string; is_active: boolean; created_at: string; meal_count: number; day_count: number; avg_kcal: number; avg_protein_g: number }
+interface T { id: string; name: string; description: string | null; status: string; is_active: boolean; created_at: string; meal_count: number; day_count: number; avg_kcal: number; avg_protein_g: number; schedule: PlanScheduleDTO }
 
 export function TemplatesList() {
-  const { refresh } = useMe();
+  const { me, refresh } = useMe();
+  const [scheduling, setScheduling] = useState<T | null>(null);
   const { data, error, mutate } = useApi<T[]>("/api/templates");
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -53,20 +55,29 @@ export function TemplatesList() {
             <Card key={t.id} className="flex flex-col gap-3 p-5">
               <div className="flex items-start justify-between gap-3">
                 <Link href={`/plan/templates/${t.id}`} className="hover:underline"><h2 className="font-display text-lg font-semibold">{t.name}</h2></Link>
-                {t.is_active ? <Badge><CheckCircle2 className="size-3" /> Active</Badge> : <Badge variant="muted">Saved</Badge>}
+                {t.schedule?.state === "current" ? <Badge><CheckCircle2 className="size-3" /> Active</Badge> : t.schedule?.state === "upcoming" ? <Badge><CalendarClock className="size-3" /> Scheduled</Badge> : <Badge variant="muted">Saved</Badge>}
               </div>
+              {scheduleLabel(t.schedule, me.today) && <p className="text-xs text-muted">{scheduleLabel(t.schedule, me.today)}</p>}
               {t.description && <p className="text-sm text-muted">{t.description}</p>}
               <p className="text-sm">{t.day_count} days · {t.meal_count} meals · about {kcal(t.avg_kcal)} kcal and {Math.round(t.avg_protein_g)} g protein a day</p>
               <div className="mt-auto flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" asChild><Link href={`/plan/templates/${t.id}`}>View &amp; edit</Link></Button>
-                {!t.is_active && <Button size="sm" loading={busy === t.id + "a"} onClick={() => run(t.id + "a", () => api(`/api/templates/${t.id}/activate`, { body: {} }), `${t.name} is now active.`)}>Make active</Button>}
+                {live(t)
+                  ? <Button size="sm" variant="outline" onClick={() => setScheduling(t)}><CalendarClock /> Change schedule</Button>
+                  : <Button size="sm" onClick={() => setScheduling(t)}>Make active</Button>}
                 <Button size="sm" variant="ghost" loading={busy === t.id + "d"} onClick={() => run(t.id + "d", () => api(`/api/templates/${t.id}/duplicate`, { body: {} }), "Plan duplicated.")}><Copy /> Duplicate</Button>
-                {!t.is_active && <Button size="sm" variant="ghost" loading={busy === t.id + "x"} onClick={() => run(t.id + "x", () => api(`/api/templates/${t.id}`, { method: "DELETE" }), "Plan archived.")}><Archive /> Archive</Button>}
+                {!t.is_active && !live(t) && <Button size="sm" variant="ghost" loading={busy === t.id + "x"} onClick={() => run(t.id + "x", () => api(`/api/templates/${t.id}`, { method: "DELETE" }), "Plan archived.")}><Archive /> Archive</Button>}
               </div>
             </Card>
           ))}
         </div>
       )}
+      {scheduling && (
+        <ScheduleSheet templateId={scheduling.id} name={scheduling.name} today={me.today} current={scheduling.schedule}
+          onClose={() => setScheduling(null)} onSaved={() => Promise.all([mutate(), refresh()])} />
+      )}
     </div>
   );
 }
+
+const live = (t: T) => t.schedule?.state === "current" || t.schedule?.state === "upcoming";

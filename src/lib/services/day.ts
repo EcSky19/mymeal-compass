@@ -1,7 +1,7 @@
 import "server-only";
 import type { Tx } from "../db/client";
 import { withUser } from "../db/client";
-import { addDays, isoDayOfWeek, localToday, weekDates } from "../dates";
+import { addDays, isoDayOfWeek, localToday, planCoversDate, weekDates } from "../dates";
 import { plannedTotals, summarizeDay, type DaySummary } from "../nutrition/calc";
 import type { ConsumptionLog, DayMeal, DayState, TransitionResult } from "../nutrition/engine";
 import { EngineError } from "../nutrition/engine";
@@ -62,8 +62,7 @@ export async function materializeDay(tx: Tx, userId: string, date: string): Prom
   if (existing) return existing;
   const tz = await getTimezone(tx, userId);
   const targets = await getCurrentTargets(tx, userId, date);
-  const [template] = await tx<{ id: string }[]>`
-    select id from meal_plan_templates where user_id = ${userId} and is_active limit 1`;
+  const template = await templateForDate(tx, userId, date);
   const [plan] = await tx<PlanRow[]>`
     insert into daily_meal_plans (user_id, plan_date, timezone, template_id, target_calories_kcal, target_protein_min_g, target_protein_max_g)
     values (${userId}, ${date}, ${tz}, ${template?.id ?? null}, ${targets.calories_kcal}, ${targets.protein_min_g}, ${targets.protein_max_g})
@@ -88,6 +87,21 @@ export async function materializeDay(tx: Tx, userId: string, date: string): Prom
     }
   }
   return plan;
+}
+
+interface ScheduledTemplate { id: string; starts_on: string; repeats_weekly: boolean }
+
+/**
+ * The meal plan in effect on a local date: the approved plan with the latest start date on or
+ * before it. A plan that does not repeat covers only the 7 days from its start date.
+ */
+export async function templateForDate(tx: Tx, userId: string, date: string): Promise<{ id: string } | null> {
+  const [t] = await tx<ScheduledTemplate[]>`
+    select id, to_char(starts_on, 'YYYY-MM-DD') as starts_on, repeats_weekly from meal_plan_templates
+    where user_id = ${userId} and status = 'approved' and starts_on is not null and starts_on <= ${date}
+    order by starts_on desc, updated_at desc limit 1`;
+  if (!t || !planCoversDate(t, date)) return null;
+  return { id: t.id };
 }
 
 /**
@@ -361,7 +375,7 @@ function toDTO(date: string, today: string, plan: PlanRow | null, targets: Targe
 }
 
 async function projectFromTemplate(tx: Tx, userId: string, date: string): Promise<{ templateId: string | null; state: DayState }> {
-  const [template] = await tx<{ id: string }[]>`select id from meal_plan_templates where user_id = ${userId} and is_active limit 1`;
+  const template = await templateForDate(tx, userId, date);
   if (!template) return { templateId: null, state: { meals: [], logs: [] } };
   const meals = await tx`
     select id, slot, position, name, to_char(scheduled_time, 'HH24:MI') as scheduled_time, instructions, image_url

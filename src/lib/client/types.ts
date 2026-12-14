@@ -34,7 +34,7 @@ export interface Me {
   targets: { calories_kcal: number; protein_min_g: number; protein_max_g: number };
   today: string;
   latest_weight: { weight_kg: number; measured_on: string } | null;
-  active_template: { id: string; name: string } | null;
+  active_template: { id: string; name: string; starts_on: string | null; repeats_weekly: boolean } | null;
   screening: {
     pregnant_or_breastfeeding: boolean; eating_disorder_history: boolean; diabetes: boolean; glucose_lowering_medication: boolean;
     kidney_disease: boolean; glp1_medication: boolean; medical_supervision: boolean; disclaimer_accepted_at: string | null;

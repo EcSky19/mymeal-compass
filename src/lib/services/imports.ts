@@ -9,7 +9,7 @@ import { validatePlan } from "../nutrition/validate";
 import { HttpError } from "../api";
 import { getCurrentTargets, getTimezone } from "./profile";
 import { localToday } from "../dates";
-import { createTemplateFromPlan } from "./templates";
+import { createTemplateFromPlan, type PlanSchedule } from "./templates";
 import { uploadPrivateFile } from "./storage";
 
 export interface ImportResult {
@@ -102,7 +102,13 @@ export async function revalidate(userId: string, plan: ExtractedPlan) {
   });
 }
 
-export async function approveImport(userId: string, importId: string | null, plan: ExtractedPlan, activate: boolean) {
+export async function approveImport(
+  userId: string,
+  importId: string | null,
+  plan: ExtractedPlan,
+  activate: boolean,
+  schedule: PlanSchedule = {},
+) {
   const parsed = extractedPlanSchema.parse(plan);
   if (parsed.meals.length === 0) throw new HttpError(400, "Add at least one meal before approving");
   if (parsed.meals.some((m) => m.ingredients.length === 0)) throw new HttpError(400, "Every meal needs at least one ingredient");
@@ -113,7 +119,7 @@ export async function approveImport(userId: string, importId: string | null, pla
       if (imp.status === "approved") throw new HttpError(409, "This import was already approved");
       await tx`update meal_plan_imports set extraction = ${tx.json(parsed as never)} where id = ${importId}`;
     }
-    return createTemplateFromPlan(tx, userId, parsed, { activate, importId });
+    return createTemplateFromPlan(tx, userId, parsed, { activate, importId, schedule });
   });
 }
 
