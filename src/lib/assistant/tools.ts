@@ -193,6 +193,9 @@ export async function runTool(ctx: ToolContext, name: string, args: Json): Promi
         never_suggest: prefs.excluded_ingredients,
         allergies: prefs.allergens.filter(isAllergenId).map((a) => ALLERGENS[a].label),
         cooking_methods: prefs.cooking_methods,
+        avoid_cooking_methods: prefs.avoid_cooking_methods,
+        disliked_cuisines: prefs.disliked_cuisines,
+        must_have_foods: prefs.must_have_foods,
         rules: policy.ai_rules,
       };
     }

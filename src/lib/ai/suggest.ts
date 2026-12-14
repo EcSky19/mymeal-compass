@@ -102,7 +102,8 @@ const planSchema = z.object({
 
 /** AI-written week. Values are re-totalled in code; the caller guards allergens afterwards. */
 export async function aiGeneratePlan(
-  input: { calories: number; protein_min: number; protein_max: number; style: string; diet: string; cuisines: string[]; liked: string[]; allergens: string[]; excluded: string[]; methods: string[]; policyNotes: string[] },
+  input: { calories: number; protein_min: number; protein_max: number; style: string; diet: string; cuisines: string[]; liked: string[]; allergens: string[]; excluded: string[]; methods: string[];
+    avoidMethods?: string[]; dislikedCuisines?: string[]; mustHave?: string[]; policyNotes: string[] },
   client?: Client,
 ): Promise<ExtractedPlan> {
   const prompt = [
@@ -110,7 +111,10 @@ export async function aiGeneratePlan(
     `Style: ${input.style}. Diet: ${input.diet}.`,
     input.cuisines.length ? `Preferred cuisines: ${input.cuisines.join(", ")}.` : "",
     input.liked.length ? `Foods they enjoy: ${input.liked.slice(0, 30).join(", ")}.` : "",
-    input.methods.length ? `Cooking methods they like: ${input.methods.join(", ")}.` : "",
+    input.dislikedCuisines?.length ? `Cuisines they don't like (do not use): ${input.dislikedCuisines.join(", ")}.` : "",
+    input.mustHave?.length ? `Must include each of these at least once during the week: ${input.mustHave.join(", ")}.` : "",
+    input.methods.length ? `Cooking methods they prefer (favour these): ${input.methods.join(", ")}.` : "",
+    input.avoidMethods?.length ? `Cooking methods to never use: ${input.avoidMethods.join(", ")}. Any other method is fine.` : "",
     allergenPrompt({ allergens: input.allergens, excluded_ingredients: input.excluded }),
     ...input.policyNotes,
     "Use common, affordable ingredients. Repeat a few meals across the week to keep shopping simple. Give each ingredient a realistic portion and gram weight.",

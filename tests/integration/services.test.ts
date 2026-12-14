@@ -421,4 +421,18 @@ d("services on PostgreSQL", () => {
     listed = (await svc.listTemplates(bob)).find((t: { id: string }) => t.id === id);
     expect(listed.schedule.state).toBe("unscheduled");
   });
+  it("saves the new food preferences and uses them when generating a plan", async () => {
+    const { updatePreferences } = await import("@/lib/services/profile");
+    const { generatePlanForUser } = await import("@/lib/services/suggestions");
+    const { usesAnyMethod } = await import("@/lib/suggest/methods");
+    await svc.withUser(bob, (tx: postgres.Sql) => updatePreferences(tx as never, bob, {
+      ...svc.presets[0].preferences, disliked_cuisines: ["Mexican"], must_have_foods: ["lentils"], avoid_cooking_methods: ["Grilling"],
+    }));
+    const [row] = await admin`select disliked_cuisines, must_have_foods from user_preferences where user_id = ${bob}`;
+    expect(row).toEqual({ disliked_cuisines: ["Mexican"], must_have_foods: ["lentils"] });
+    const r = await generatePlanForUser(bob, { style: "high-protein", mode: "standard" });
+    const meals = r.plan.meals as { name: string; instructions: string | null; ingredients: { name: string }[] }[];
+    expect(meals.some((m) => /lentil/i.test([m.name, ...m.ingredients.map((i) => i.name)].join(" ")))).toBe(true);
+    expect(meals.some((m) => usesAnyMethod(`${m.name} ${m.instructions ?? ""}`, ["Grilling"]))).toBe(false);
+  });
 });

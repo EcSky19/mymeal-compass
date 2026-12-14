@@ -26,6 +26,8 @@ export interface TargetsForm { calories_kcal: string; protein_min_g: string; pro
 export interface PreferencesForm {
   preferred_cuisines: string[];
   liked_foods: string[];
+  disliked_cuisines: string[];
+  must_have_foods: string[];
   excluded_ingredients: string[];
   allergens: AllergenId[];
   cooking_methods: string[];
@@ -196,7 +198,7 @@ export function TargetsFields({ value: t, onChange }: { value: TargetsForm; onCh
   );
 }
 
-const CUISINES = ["Mediterranean", "Greek", "Turkish", "Italian", "Middle Eastern", "Mexican", "Japanese", "Indian", "Korean", "American"];
+const CUISINES = ["Mediterranean", "Greek", "Turkish", "Italian", "Middle Eastern", "Mexican", "Japanese", "Chinese", "Thai", "Indian", "Korean", "American"];
 const METHODS = ["Grilling", "Air-frying", "Oven-roasting", "Pan-searing", "Sautéing", "Steaming", "Slow cooking"];
 const COMMON_EXCLUSIONS = ["Pork", "Beef", "Mushrooms", "Coriander", "Olives", "Spicy food"];
 
@@ -222,15 +224,17 @@ export function PreferencesFields({ value: p, onChange }: { value: PreferencesFo
   return (
     <div className="space-y-5">
       <Field label="Favourite cuisines"><ChipsInput label="Cuisines" value={p.preferred_cuisines} onChange={(v) => set({ preferred_cuisines: v })} suggestions={CUISINES} placeholder="Type and press Enter" /></Field>
+      <Field label="Cuisines you don't like" hint="Left out of plans the app creates for you."><ChipsInput label="Disliked cuisines" tone="warn" value={p.disliked_cuisines} onChange={(v) => set({ disliked_cuisines: v })} suggestions={CUISINES} placeholder="Type and press Enter" /></Field>
       <Field label="Foods you enjoy" hint="Used to suggest replacements you'll actually want."><ChipsInput label="Liked foods" value={p.liked_foods} onChange={(v) => set({ liked_foods: v })} placeholder="e.g. Greek yogurt, grilled chicken" /></Field>
+      <Field label="Must-have foods" hint="Plans the app creates for you include each of these at least once a week."><ChipsInput label="Must-have foods" value={p.must_have_foods} onChange={(v) => set({ must_have_foods: v })} placeholder="e.g. salmon, eggs, lentils" /></Field>
       <div className="space-y-2">
         <p className="text-sm font-medium">Allergies</p>
         <AllergenPicker value={p.allergens} onChange={(v) => set({ allergens: v })} />
         <p className="text-xs text-muted">Strict: anything the app suggests (replacements, generated plans, assistant ideas) never includes these, and your own meals are flagged if they do. Always check labels yourself.</p>
       </div>
       <Field label="Never suggest" hint="Foods you dislike or avoid for other reasons. Not used as an allergy warning."><ChipsInput label="Excluded ingredients" tone="warn" value={p.excluded_ingredients} onChange={(v) => set({ excluded_ingredients: v })} suggestions={COMMON_EXCLUSIONS} placeholder="e.g. oats, quinoa" /></Field>
-      <Field label="Cooking methods you like"><ChipsInput label="Cooking methods" value={p.cooking_methods} onChange={(v) => set({ cooking_methods: v })} suggestions={METHODS} /></Field>
-      <Field label="Cooking methods to avoid"><ChipsInput label="Avoid cooking methods" tone="warn" value={p.avoid_cooking_methods} onChange={(v) => set({ avoid_cooking_methods: v })} /></Field>
+      <Field label="Cooking methods you prefer" hint="Favoured in plans the app creates. Any method you don't list under avoid is fine too."><ChipsInput label="Cooking methods" value={p.cooking_methods} onChange={(v) => set({ cooking_methods: v })} suggestions={METHODS} /></Field>
+      <Field label="Cooking methods to avoid" hint="Strict: plans the app creates never use these."><ChipsInput label="Avoid cooking methods" tone="warn" value={p.avoid_cooking_methods} onChange={(v) => set({ avoid_cooking_methods: v })} suggestions={["Deep-frying", "Boiling", "Grilling", "Microwaving"]} /></Field>
       <Field label="How you like eggs"><ChipsInput label="Egg styles" value={p.egg_styles} onChange={(v) => set({ egg_styles: v })} suggestions={["Over-easy", "Hard-boiled", "Scrambled", "Poached", "Omelette"]} /></Field>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(["breakfast", "lunch", "snack", "dinner"] as const).map((s) => (
@@ -251,6 +255,8 @@ export function prefsToForm(p: PrefsLike | null | undefined): PreferencesForm {
   return {
     preferred_cuisines: p?.preferred_cuisines ?? [],
     liked_foods: p?.liked_foods ?? [],
+    disliked_cuisines: p?.disliked_cuisines ?? [],
+    must_have_foods: p?.must_have_foods ?? [],
     excluded_ingredients: p?.excluded_ingredients ?? [],
     allergens: ((p as { allergens?: string[] } | null | undefined)?.allergens ?? []).filter((x): x is AllergenId => (ALLERGEN_IDS as string[]).includes(x)),
     cooking_methods: p?.cooking_methods ?? [],
