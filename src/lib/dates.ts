@@ -26,6 +26,15 @@ export function isoDayOfWeek(date: string): number {
   return d === 0 ? 7 : d;
 }
 
+/**
+ * Whether a scheduled plan applies on a date: from its start date on, and only for the first
+ * 7 days when it does not repeat weekly.
+ */
+export function planCoversDate(plan: { starts_on: string; repeats_weekly: boolean }, date: string): boolean {
+  if (date < plan.starts_on) return false;
+  return plan.repeats_weekly || date <= addDays(plan.starts_on, 6);
+}
+
 export function weekStart(date: string): string {
   return addDays(date, 1 - isoDayOfWeek(date));
 }

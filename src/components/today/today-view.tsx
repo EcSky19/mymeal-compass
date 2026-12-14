@@ -12,7 +12,7 @@ import { MealCard } from "@/components/meals/meal-card";
 import { UnplannedSheet } from "@/components/meals/meal-sheets";
 import { useDay } from "@/components/meals/use-day";
 import { AdjustBanner, AdjustSheet, useAdjustment } from "@/components/meals/ai-sheets";
-import { addDays, formatLongDate } from "@/lib/dates";
+import { addDays, formatLongDate, formatShortDate } from "@/lib/dates";
 import { kgToDisplay, weightUnit } from "@/lib/client/format";
 import type { DayDTO } from "@/lib/client/types";
 import { kcal } from "@/lib/utils";
@@ -124,7 +124,9 @@ function DayMeals({ day: d, hook }: { day: DayDTO; hook: ReturnType<typeof useDa
           <Button variant="outline" asChild><Link href="/import">Import a meal plan</Link></Button>
         </div>
       }>
-        {me.active_template ? "Your active plan has nothing on this weekday. Log meals as you go, or add one from the weekly planner." : "Upload a PDF, Word or Excel file, or paste your plan. You can also start from a sample Mediterranean plan."}
+        {me.active_template?.starts_on && d.date < me.active_template.starts_on ? `${me.active_template.name} starts ${formatShortDate(me.active_template.starts_on)}. Log meals as you go until then.`
+          : me.active_template?.starts_on && !me.active_template.repeats_weekly && d.date > addDays(me.active_template.starts_on, 6) ? `${me.active_template.name} ran for one week and doesn't repeat. Turn on "Repeat every week" in My meal plans, or log meals as you go.`
+          : me.active_template ? "Your active plan has nothing on this weekday. Log meals as you go, or add one from the weekly planner." : "Upload a PDF, Word or Excel file, or paste your plan. You can also start from a sample Mediterranean plan."}
       </EmptyState>
     );
   }

@@ -83,7 +83,9 @@ export async function getProfileBundle(userId: string) {
     const targets = await getCurrentTargets(tx, userId, today);
     const [latestWeight] = await tx`
       select weight_kg, measured_on from weight_measurements where user_id = ${userId} order by measured_on desc, measured_at desc limit 1`;
-    const [activeTemplate] = await tx`select id, name from meal_plan_templates where user_id = ${userId} and is_active limit 1`;
+    const [activeTemplate] = await tx`
+      select id, name, to_char(starts_on, 'YYYY-MM-DD') as starts_on, repeats_weekly
+      from meal_plan_templates where user_id = ${userId} and is_active limit 1`;
     const screening = await getScreening(tx, userId);
     return {
       screening,

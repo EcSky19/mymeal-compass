@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Heart, Pencil } from "lucide-react";
+import { ArrowLeft, CalendarClock, Heart, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,10 +17,12 @@ import { portion, SLOT_LABEL, SOURCE_LABEL } from "@/lib/client/format";
 import { formatTime } from "@/lib/dates";
 import type { DayMealDTO } from "@/lib/client/types";
 import { kcal } from "@/lib/utils";
+import { useMe } from "@/components/app/me-context";
+import { ScheduleSheet, scheduleLabel, type PlanScheduleDTO } from "./schedule";
 
 type Line = DayMealDTO["lines"][number];
 interface TMeal { id: string; day_of_week: number; slot: string; name: string; scheduled_time: string | null; instructions: string | null; image_url: string | null; lines: Line[]; planned: { kcal: number; protein_g: number } }
-interface Template { id: string; name: string; description: string | null; status: string; is_active: boolean; meals: TMeal[] }
+interface Template { id: string; name: string; description: string | null; status: string; is_active: boolean; schedule: PlanScheduleDTO; meals: TMeal[] }
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -29,6 +31,8 @@ export function TemplateDetail() {
   const { data: t, error, mutate } = useApi<Template>(`/api/templates/${id}`);
   const [edit, setEdit] = useState<TMeal | null>(null);
   const [rename, setRename] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const { me, refresh } = useMe();
 
   if (error && !t) return <ErrorState error={error} onRetry={() => mutate()} />;
   if (!t) return <Skeleton className="h-96" />;
@@ -40,9 +44,16 @@ export function TemplateDetail() {
         <div>
           <h1 className="font-display text-3xl font-semibold">{t.name}</h1>
           {t.description && <p className="text-sm text-muted">{t.description}</p>}
+          {scheduleLabel(t.schedule, me.today) && <p className="text-sm text-muted">{scheduleLabel(t.schedule, me.today)}</p>}
         </div>
         <div className="flex items-center gap-2">
-          {t.is_active && <Badge>Active</Badge>}
+          {t.schedule?.state === "current" && <Badge>Active</Badge>}
+          {t.schedule?.state === "upcoming" && <Badge>Scheduled</Badge>}
+          {t.status !== "draft" && (
+            <Button size="sm" variant={t.schedule?.state === "current" || t.schedule?.state === "upcoming" ? "outline" : "default"} onClick={() => setScheduling(true)}>
+              <CalendarClock /> {t.schedule?.state === "current" || t.schedule?.state === "upcoming" ? "Change schedule" : "Make active"}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={() => setRename(true)}><Pencil /> Rename</Button>
         </div>
       </div>
@@ -77,6 +88,7 @@ export function TemplateDetail() {
         );
       })}
       {edit && <EditTemplateMeal meal={edit} onClose={() => setEdit(null)} onSaved={() => mutate()} />}
+      {scheduling && <ScheduleSheet templateId={t.id} name={t.name} today={me.today} current={t.schedule} onClose={() => setScheduling(false)} onSaved={() => Promise.all([mutate(), refresh()])} />}
       {rename && <RenameSheet t={t} onClose={() => setRename(false)} onSaved={() => mutate()} />}
     </div>
   );
