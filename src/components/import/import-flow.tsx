@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import { ScheduleFields } from "@/components/plan/schedule";
+import { formatShortDate } from "@/lib/dates";
 import { useMe } from "@/components/app/me-context";
 import { LineEditor, fromEditable, toEditable, type EditableLine } from "@/components/meals/meal-sheets";
 import { api } from "@/lib/client/api";
@@ -122,6 +124,8 @@ export function Review({ initial, onCancel }: { initial: ImportResult; onCancel:
   const router = useRouter();
   const [plan, setPlan] = useState<ExtractedPlan>(initial.plan);
   const [activate, setActivate] = useState(true);
+  const [startsOn, setStartsOn] = useState(me.today);
+  const [repeats, setRepeats] = useState(true);
   const [busy, setBusy] = useState(false);
   const [openDay, setOpenDay] = useState<number | null>(1);
   const validation = useMemo(() => validatePlan(plan, me.targets), [plan, me.targets]);
@@ -133,9 +137,9 @@ export function Review({ initial, onCancel }: { initial: ImportResult; onCancel:
   async function approve() {
     setBusy(true);
     try {
-      await api("/api/imports/approve", { body: { import_id: initial.id || null, plan, activate } });
+      await api("/api/imports/approve", { body: { import_id: initial.id || null, plan, activate, starts_on: startsOn, repeats_weekly: repeats } });
       await refresh();
-      toast(activate ? "Plan approved and active." : "Plan saved.");
+      toast(!activate ? "Plan saved." : startsOn === me.today ? "Plan approved and active." : `Plan approved. It starts ${formatShortDate(startsOn)}.`);
       router.push(activate ? "/today" : "/plan/templates");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save the plan");
@@ -234,6 +238,11 @@ export function Review({ initial, onCancel }: { initial: ImportResult; onCancel:
           <input type="checkbox" className="size-4 accent-[var(--olive)]" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
           Make this my active plan{me.active_template ? ` (replaces ${me.active_template.name})` : ""}
         </label>
+        {activate && (
+          <div className="order-first w-full">
+            <ScheduleFields today={me.today} startsOn={startsOn} onStartsOn={setStartsOn} repeats={repeats} onRepeats={setRepeats} />
+          </div>
+        )}
         <Button variant="ghost" onClick={discard}>Discard</Button>
         <Button loading={busy} disabled={blocking || !plan.name.trim()} onClick={approve}>Approve plan</Button>
       </Card>

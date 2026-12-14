@@ -385,4 +385,40 @@ d("services on PostgreSQL", () => {
     expect(s.updated_at).not.toBeNull();
     expect((await svc.getGroceryState(bob, today)).checks).toEqual({});
   });
+  it("schedules a plan from a start date, with or without weekly repeat", async () => {
+    const { addDays } = await import("@/lib/dates");
+    const today = (await svc.getDay(bob, "2000-01-01")).today;
+    const id = await svc.addSamplePlan(bob);
+    const start = addDays(today, 3);
+    await expect(svc.activateTemplate(bob, id, { starts_on: addDays(today, -1) })).rejects.toThrow(/today or a later date/);
+
+    await svc.activateTemplate(bob, id, { starts_on: start, repeats_weekly: false });
+    expect((await svc.getDay(bob, addDays(start, -1))).meals).toHaveLength(0);
+    expect((await svc.getDay(bob, start)).meals.length).toBeGreaterThan(0);
+    expect((await svc.getDay(bob, addDays(start, 6))).meals.length).toBeGreaterThan(0);
+    expect((await svc.getDay(bob, addDays(start, 7))).meals).toHaveLength(0);
+    let listed = (await svc.listTemplates(bob)).find((t: { id: string }) => t.id === id);
+    expect(listed.schedule).toMatchObject({ starts_on: start, ends_on: addDays(start, 6), state: "upcoming", repeats_weekly: false });
+
+    await svc.activateTemplate(bob, id, { starts_on: start, repeats_weekly: true });
+    expect((await svc.getDay(bob, addDays(start, 7))).meals.length).toBeGreaterThan(0);
+    expect((await svc.getDay(bob, addDays(start, 70))).meals.length).toBeGreaterThan(0);
+
+    // A second plan scheduled later takes over from its start date; the first runs until the day before.
+    const second = await svc.duplicateTemplate(bob, id, "Second");
+    await svc.activateTemplate(bob, second, { starts_on: addDays(start, 14) });
+    const day13 = await svc.getDay(bob, addDays(start, 13));
+    const day14 = await svc.getDay(bob, addDays(start, 14));
+    expect(day13.template_id).toBe(id);
+    expect(day14.template_id).toBe(second);
+    listed = (await svc.listTemplates(bob)).find((t: { id: string }) => t.id === id);
+    expect(listed.schedule.ends_on).toBe(addDays(start, 13));
+    await expect(svc.archiveTemplate(bob, id)).rejects.toThrow(/still scheduled/);
+
+    // Moving the second plan earlier than the first unschedules the first.
+    await svc.activateTemplate(bob, second, { starts_on: today });
+    expect((await svc.getDay(bob, addDays(today, 1))).template_id).toBe(second);
+    listed = (await svc.listTemplates(bob)).find((t: { id: string }) => t.id === id);
+    expect(listed.schedule.state).toBe("unscheduled");
+  });
 });

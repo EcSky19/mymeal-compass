@@ -1,7 +1,8 @@
 import "server-only";
 import type { Tx } from "../db/client";
 import { withUser } from "../db/client";
-import { localToday } from "../dates";
+import { isValidDate, localToday } from "../dates";
+import { computeSchedules } from "../schedule";
 import type { ExtractedPlan } from "../import/schema";
 import { plannedTotals, round1 } from "../nutrition/calc";
 import { EngineError } from "../nutrition/engine";
@@ -12,7 +13,7 @@ export async function createTemplateFromPlan(
   tx: Tx,
   userId: string,
   plan: ExtractedPlan,
-  opts: { activate: boolean; importId?: string | null; status?: "draft" | "approved" },
+  opts: { activate: boolean; importId?: string | null; status?: "draft" | "approved"; schedule?: PlanSchedule },
 ) {
   const status = opts.status ?? "approved";
   const [template] = await tx<{ id: string }[]>`
@@ -39,27 +40,51 @@ export async function createTemplateFromPlan(
   if (opts.importId) {
     await tx`update meal_plan_imports set status = 'approved', template_id = ${template.id} where id = ${opts.importId}`;
   }
-  if (opts.activate) await activate(tx, userId, template.id);
+  if (opts.activate) await activate(tx, userId, template.id, opts.schedule);
   return template.id;
 }
 
-async function activate(tx: Tx, userId: string, templateId: string) {
+export interface PlanSchedule {
+  /** First local date the plan is used. Defaults to today. */
+  starts_on?: string | null;
+  /** Repeat the week indefinitely (default) or use it for 7 days only. */
+  repeats_weekly?: boolean;
+}
+
+/**
+ * Make a plan the user's plan from a start date. The plan that was in effect before keeps running
+ * until the day before; any plan scheduled on or after this start date is unscheduled. Calling it
+ * again on the active plan changes its start date or repeat setting.
+ */
+async function activate(tx: Tx, userId: string, templateId: string, schedule: PlanSchedule = {}) {
   const [t] = await tx`select id, status from meal_plan_templates where id = ${templateId} and user_id = ${userId}`;
   if (!t) throw new EngineError("Meal plan not found", "not_found");
   if (t.status === "draft") throw new EngineError("Approve this plan before activating it", "draft");
+  const today = localToday(await getTimezone(tx, userId));
+  const startsOn = schedule.starts_on || today;
+  if (!isValidDate(startsOn)) throw new EngineError("Pick a valid start date", "invalid_date");
+  if (startsOn < today) throw new EngineError("Pick today or a later date to start this plan", "past_date");
+  const repeats = schedule.repeats_weekly ?? true;
+  await tx`
+    update meal_plan_templates set starts_on = null
+    where user_id = ${userId} and id <> ${templateId} and starts_on >= ${startsOn}`;
   await tx`update meal_plan_templates set is_active = false where user_id = ${userId} and is_active and id <> ${templateId}`;
-  await tx`update meal_plan_templates set is_active = true, status = 'approved' where id = ${templateId}`;
-  await refreshUntouchedDays(tx, userId, localToday(await getTimezone(tx, userId)));
+  await tx`
+    update meal_plan_templates set is_active = true, status = 'approved', starts_on = ${startsOn}, repeats_weekly = ${repeats}
+    where id = ${templateId}`;
+  // From today, not the start date: days before a moved start date go back to the previous plan.
+  await refreshUntouchedDays(tx, userId, today);
 }
 
-export async function activateTemplate(userId: string, templateId: string) {
-  return withUser(userId, (tx) => activate(tx, userId, templateId));
+export async function activateTemplate(userId: string, templateId: string, schedule: PlanSchedule = {}) {
+  return withUser(userId, (tx) => activate(tx, userId, templateId, schedule));
 }
 
 export async function listTemplates(userId: string) {
   return withUser(userId, async (tx) => {
     const rows = await tx`
       select t.id, t.name, t.description, t.status, t.is_active, t.created_at, t.approved_at, t.duplicated_from,
+        to_char(t.starts_on, 'YYYY-MM-DD') as starts_on, t.repeats_weekly,
         count(distinct m.id)::int as meal_count,
         coalesce(sum(mi.kcal), 0) as total_kcal, coalesce(sum(mi.protein_g), 0) as total_protein_g,
         count(distinct m.day_of_week)::int as day_count
@@ -68,8 +93,11 @@ export async function listTemplates(userId: string) {
       left join meal_ingredients mi on mi.meal_id = m.id
       where t.user_id = ${userId} and t.status <> 'archived'
       group by t.id order by t.is_active desc, t.created_at desc`;
+    const today = localToday(await getTimezone(tx, userId));
+    const schedules = computeSchedules(rows as never, today);
     return rows.map((r) => ({
       ...r,
+      schedule: schedules.get(r.id as string)!,
       avg_kcal: r.day_count ? round1(r.total_kcal / r.day_count) : 0,
       avg_protein_g: r.day_count ? round1(r.total_protein_g / r.day_count) : 0,
     }));
@@ -78,8 +106,15 @@ export async function listTemplates(userId: string) {
 
 export async function getTemplate(userId: string, templateId: string) {
   return withUser(userId, async (tx) => {
-    const [t] = await tx`select id, name, description, status, is_active, created_at, approved_at from meal_plan_templates where id = ${templateId}`;
+    const [t] = await tx`
+      select id, name, description, status, is_active, created_at, approved_at, to_char(starts_on, 'YYYY-MM-DD') as starts_on, repeats_weekly
+      from meal_plan_templates where id = ${templateId}`;
     if (!t) throw new EngineError("Meal plan not found", "not_found");
+    const all = await tx<{ id: string; starts_on: string | null; repeats_weekly: boolean }[]>`
+      select id, to_char(starts_on, 'YYYY-MM-DD') as starts_on, repeats_weekly from meal_plan_templates
+      where user_id = ${userId} and status = 'approved'`;
+    const schedule = computeSchedules(all, localToday(await getTimezone(tx, userId))).get(templateId)
+      ?? { starts_on: null, ends_on: null, repeats_weekly: t.repeats_weekly, state: "unscheduled" as const };
     const meals = await tx`
       select id, day_of_week, slot, position, name, to_char(scheduled_time, 'HH24:MI') as scheduled_time, instructions, image_url,
         stated_kcal, stated_protein_g
@@ -89,6 +124,7 @@ export async function getTemplate(userId: string, templateId: string) {
       select mi.* from meal_ingredients mi join meals m on m.id = mi.meal_id where m.template_id = ${templateId} order by mi.position`;
     return {
       ...t,
+      schedule,
       meals: meals.map((m) => {
         const ls = lines.filter((l) => l.meal_id === m.id);
         return { ...m, lines: ls, planned: plannedTotals(ls as never) };
@@ -131,9 +167,15 @@ export async function renameTemplate(userId: string, templateId: string, name: s
 /** Archive (soft delete). Historical days keep their snapshots. */
 export async function archiveTemplate(userId: string, templateId: string) {
   return withUser(userId, async (tx) => {
-    const [t] = await tx`select is_active from meal_plan_templates where id = ${templateId}`;
+    const [t] = await tx`select is_active, starts_on from meal_plan_templates where id = ${templateId}`;
     if (!t) throw new EngineError("Meal plan not found", "not_found");
     if (t.is_active) throw new EngineError("Activate another plan before archiving this one", "active");
+    const today = localToday(await getTimezone(tx, userId));
+    const rows = await tx<{ id: string; starts_on: string | null; repeats_weekly: boolean }[]>`
+      select id, to_char(starts_on, 'YYYY-MM-DD') as starts_on, repeats_weekly from meal_plan_templates
+      where user_id = ${userId} and status = 'approved'`;
+    const state = computeSchedules(rows, today).get(templateId)?.state;
+    if (state === "current" || state === "upcoming") throw new EngineError("This plan is still scheduled. Activate another plan before archiving it", "active");
     await tx`update meal_plan_templates set status = 'archived' where id = ${templateId}`;
   });
 }
