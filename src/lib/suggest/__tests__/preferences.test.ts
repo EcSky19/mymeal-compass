@@ -6,7 +6,7 @@ import { mentionsFood, methodsIn, usesAnyMethod } from "../methods";
 const targets = { calories_kcal: 1800, protein_min_g: 110, protein_max_g: 140 };
 const base = { allergens: [], excluded_ingredients: [], preferred_cuisines: [], liked_foods: [] };
 const style = libraryStyle("high-protein")!;
-const text = (m: { name: string; instructions: string | null; ingredients: { name: string }[] }) =>
+const text = (m: { name: string; instructions?: string | null; ingredients: { name: string }[] }) =>
   [m.name, m.instructions ?? "", ...m.ingredients.map((i) => i.name)].join(" ");
 
 describe("cooking method matching", () => {
