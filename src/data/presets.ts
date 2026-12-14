@@ -19,6 +19,8 @@ export const PRESETS: Preset[] = [
     targets: { calories_kcal: 1750, protein_min_g: 115, protein_max_g: 130 },
     preferences: {
       preferred_cuisines: ["Greek", "Turkish", "Mediterranean"],
+      disliked_cuisines: [],
+      must_have_foods: [],
       liked_foods: [
         "Greek yogurt", "Feta cheese at breakfast", "Black and green olives at breakfast", "Eggs over-easy or hard-boiled",
         "Grilled chicken", "Lean steak", "Lean beef köfte", "Salmon", "Cod", "Sea bass", "Tuna in olive oil", "Bulgur", "Rice",
@@ -40,7 +42,7 @@ export const PRESETS: Preset[] = [
     description: "A general starting point: 2,000 kcal and 100–140 g protein, no exclusions.",
     targets: { calories_kcal: 2000, protein_min_g: 100, protein_max_g: 140 },
     preferences: {
-      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
+      preferred_cuisines: [], liked_foods: [], disliked_cuisines: [], must_have_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
       dietary_notes: null, meal_times: MEAL_TIMES,
     },
   },
@@ -50,7 +52,7 @@ export const PRESETS: Preset[] = [
     description: "Set your own targets and preferences.",
     targets: { calories_kcal: 2000, protein_min_g: 80, protein_max_g: 120 },
     preferences: {
-      preferred_cuisines: [], liked_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
+      preferred_cuisines: [], liked_foods: [], disliked_cuisines: [], must_have_foods: [], excluded_ingredients: [], allergens: [], cooking_methods: [], avoid_cooking_methods: [], egg_styles: [],
       dietary_notes: null, meal_times: MEAL_TIMES,
     },
   },

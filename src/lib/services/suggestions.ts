@@ -11,7 +11,8 @@ import { proposeAdjustment } from "../nutrition/adjust";
 import { checkMeal } from "../nutrition/allergens";
 import { validatePlan } from "../nutrition/validate";
 import type { MealSlot } from "../nutrition/types";
-import { generatePlan, libraryStyle, LIBRARY, SLOT_SHARE } from "../suggest/generate-plan";
+import { generatePlan, libraryStyle, LIBRARY, mealText, SLOT_SHARE } from "../suggest/generate-plan";
+import { usesAnyMethod } from "../suggest/methods";
 import { buildLines, fitFactor, MEAL_BANK, type Context } from "../suggest/meal-bank";
 import { bankCandidates, mealBudget, rankCandidates, type Candidate } from "../suggest/replacements";
 import { loadDayForSuggestions } from "./day";
@@ -24,18 +25,25 @@ export interface UserPrefs {
   excluded_ingredients: string[];
   liked_foods: string[];
   preferred_cuisines: string[];
+  disliked_cuisines: string[];
+  must_have_foods: string[];
   cooking_methods: string[];
+  avoid_cooking_methods: string[];
   meal_times: Record<string, string>;
 }
 
 export async function getPrefs(tx: Tx, userId: string): Promise<UserPrefs> {
-  const [p] = await tx`select allergens, excluded_ingredients, liked_foods, preferred_cuisines, cooking_methods, meal_times from user_preferences where user_id = ${userId}`;
+  const [p] = await tx`select allergens, excluded_ingredients, liked_foods, preferred_cuisines, disliked_cuisines, must_have_foods, cooking_methods,
+    avoid_cooking_methods, meal_times from user_preferences where user_id = ${userId}`;
   return {
     allergens: p?.allergens ?? [],
     excluded_ingredients: p?.excluded_ingredients ?? [],
     liked_foods: p?.liked_foods ?? [],
     preferred_cuisines: p?.preferred_cuisines ?? [],
+    disliked_cuisines: p?.disliked_cuisines ?? [],
+    must_have_foods: p?.must_have_foods ?? [],
     cooking_methods: p?.cooking_methods ?? [],
+    avoid_cooking_methods: p?.avoid_cooking_methods ?? [],
     meal_times: p?.meal_times ?? {},
   };
 }
@@ -162,7 +170,8 @@ export async function generatePlanForUser(userId: string, opts: { style: string;
       plan = await aiGeneratePlan({
         calories: targets.calories_kcal, protein_min: targets.protein_min_g, protein_max: targets.protein_max_g, style: `${style.name}: ${style.description}`,
         diet: style.diet, cuisines: prefs.preferred_cuisines, liked: prefs.liked_foods, allergens: prefs.allergens, excluded: prefs.excluded_ingredients,
-        methods: prefs.cooking_methods, policyNotes: policy.ai_rules,
+        methods: prefs.cooking_methods, avoidMethods: prefs.avoid_cooking_methods, dislikedCuisines: prefs.disliked_cuisines,
+        mustHave: prefs.must_have_foods, policyNotes: policy.ai_rules,
       });
       extractor = "claude-generator";
       plan = guardPlan(plan, prefs, targets.calories_kcal, gaps);
@@ -188,14 +197,15 @@ export async function generatePlanForUser(userId: string, opts: { style: string;
   return { id, plan, validation, extractor, unparsed: gaps };
 }
 
-/** Drop AI meals that hit an allergen or exclusion and fill the slot from the meal bank. */
+/** Drop AI meals that hit an allergen, exclusion or avoided cooking method and fill the slot from the meal bank. */
 export function guardPlan(plan: ExtractedPlan, prefs: UserPrefs, calories: number, notes: string[]): ExtractedPlan {
   let replaced = 0;
   const meals = plan.meals.map((m) => {
     const check = checkMeal({ name: m.name, lines: m.ingredients }, prefs);
-    if (check.ok) return m;
+    const avoid = prefs.avoid_cooking_methods ?? [];
+    if (check.ok && !usesAnyMethod(`${m.name} ${m.instructions ?? ""}`, avoid)) return m;
     const slot = m.slot === "extra" ? "snack" : m.slot;
-    const alt = MEAL_BANK.find((b) => b.slots.includes(slot) && checkMeal({ name: b.name, lines: buildLines(b) }, prefs).ok);
+    const alt = MEAL_BANK.find((b) => b.slots.includes(slot) && checkMeal({ name: b.name, lines: buildLines(b) }, prefs).ok && !usesAnyMethod(mealText(b), avoid));
     replaced++;
     if (!alt) return null;
     const lines = buildLines(alt, fitFactor(alt, calories * SLOT_SHARE[slot]));
@@ -209,6 +219,6 @@ export function guardPlan(plan: ExtractedPlan, prefs: UserPrefs, calories: numbe
       })),
     };
   }).filter((m): m is ExtractedPlan["meals"][number] => m !== null);
-  if (replaced) notes.push(`${replaced} AI meal${replaced > 1 ? "s" : ""} contained an allergen or excluded ingredient and ${replaced > 1 ? "were" : "was"} swapped for a safe alternative.`);
+  if (replaced) notes.push(`${replaced} AI meal${replaced > 1 ? "s" : ""} contained an allergen, excluded ingredient or cooking method you avoid and ${replaced > 1 ? "were" : "was"} swapped for a safe alternative.`);
   return { ...plan, meals };
 }

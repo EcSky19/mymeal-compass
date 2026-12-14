@@ -9,6 +9,7 @@
 import type { ExtractedPlan } from "../import/schema";
 import { checkMeal } from "../nutrition/allergens";
 import type { MealSlot, Targets } from "../nutrition/types";
+import { cuisinesFrom, mentionsFood, usesAnyMethod } from "./methods";
 import { MEAL_BANK, bankKcal, buildLines, fitFactor, fitsDiet, type BankMeal, type Cuisine, type Diet } from "./meal-bank";
 
 export interface GeneratorPrefs {
@@ -16,6 +17,14 @@ export interface GeneratorPrefs {
   excluded_ingredients: string[];
   preferred_cuisines: string[];
   liked_foods: string[];
+  /** Left out of generated plans (unless nothing else fits a meal slot). */
+  disliked_cuisines?: string[];
+  /** Each should appear at least once in a generated week. */
+  must_have_foods?: string[];
+  /** Favoured. */
+  cooking_methods?: string[];
+  /** Strictly left out. */
+  avoid_cooking_methods?: string[];
   meal_times?: Record<string, string>;
 }
 
@@ -41,30 +50,42 @@ export const LIBRARY: LibraryStyle[] = [
 export const SLOT_SHARE: Record<Exclude<MealSlot, "extra">, number> = { breakfast: 0.25, lunch: 0.32, snack: 0.13, dinner: 0.3 };
 const SLOTS = ["breakfast", "lunch", "snack", "dinner"] as const;
 
-const CUISINE_WORDS: Record<string, Cuisine> = {
-  mediterranean: "mediterranean", greek: "mediterranean", turkish: "mediterranean", "middle eastern": "mediterranean", lebanese: "mediterranean",
-  italian: "italian", mexican: "mexican", american: "american", japanese: "asian", chinese: "asian", korean: "asian", thai: "asian", asian: "asian", indian: "asian",
-};
+export function mealText(m: BankMeal): string {
+  return [m.name, m.instructions, ...m.parts.map((x) => x.ref.replace(/-/g, " "))].join(" ").toLowerCase();
+}
 
+/**
+ * Meals that may go in a slot: right diet, no allergens or excluded foods, no avoided cooking
+ * method (all strict), and not a disliked cuisine. Disliked cuisines are dropped only while
+ * something else still fits, so a slot is never left empty because of a dislike alone.
+ */
 export function eligibleMeals(slot: MealSlot, prefs: GeneratorPrefs, diet: Diet, quickOnly: boolean): BankMeal[] {
-  return MEAL_BANK.filter(
+  const avoid = prefs.avoid_cooking_methods ?? [];
+  const strict = MEAL_BANK.filter(
     (m) => m.slots.includes(slot) && fitsDiet(m, diet) && (!quickOnly || m.quick) &&
-      checkMeal({ name: m.name, lines: buildLines(m) }, prefs).ok,
+      checkMeal({ name: m.name, lines: buildLines(m) }, prefs).ok &&
+      !usesAnyMethod(mealText(m), avoid),
   );
+  const disliked = cuisinesFrom(prefs.disliked_cuisines ?? []);
+  const liked = strict.filter((m) => !disliked.has(m.cuisine));
+  return liked.length ? liked : strict;
 }
 
 function score(m: BankMeal, prefs: GeneratorPrefs, style: LibraryStyle, targets: Targets): number {
   const { kcal, protein_g } = bankKcal(m);
   const needDensity = (targets.protein_min_g * 4) / targets.calories_kcal; // share of kcal from protein needed
   const density = kcal > 0 ? (protein_g * 4) / kcal : 0;
-  const cuisines = new Set(prefs.preferred_cuisines.map((c) => CUISINE_WORDS[c.toLowerCase()]).filter(Boolean));
+  const cuisines = cuisinesFrom(prefs.preferred_cuisines);
   if (style.cuisine) cuisines.add(style.cuisine);
-  const text = [m.name, ...m.parts.map((x) => x.ref)].join(" ").toLowerCase();
+  const text = mealText(m);
   const liked = prefs.liked_foods.filter((f) => text.includes(f.toLowerCase().split(" ")[0])).length;
+  const mustHave = (prefs.must_have_foods ?? []).filter((f) => mentionsFood(text, f)).length;
   return (
     style.protein_weight * Math.min(density, 0.5) * (needDensity > 0.25 ? 2 : 1) +
     (cuisines.has(m.cuisine) ? 0.25 : 0) +
-    Math.min(liked, 3) * 0.05
+    Math.min(liked, 3) * 0.05 +
+    (usesAnyMethod(text, prefs.cooking_methods ?? []) ? 0.15 : 0) +
+    Math.min(mustHave, 2) * 0.1
   );
 }
 
@@ -103,24 +124,10 @@ export function generatePlan(targets: Targets, prefs: GeneratorPrefs, opts: Gene
       const pick = choices[(day - 1 + seed) % choices.length];
       usedThisDay.add(pick.id);
       recent[slot].push(pick.id);
-      const factor = fitFactor(pick, targets.calories_kcal * SLOT_SHARE[slot]);
-      meals.push({
-        day_of_week: day,
-        slot,
-        name: pick.name,
-        scheduled_time: prefs.meal_times?.[slot] ?? null,
-        instructions: pick.instructions,
-        image_url: null,
-        stated_kcal: null,
-        stated_protein_g: null,
-        ingredients: buildLines(pick, factor).map((l) => ({
-          name: l.name, quantity: l.quantity, unit: l.unit, portion_text: l.portion_text ?? null, grams: l.grams ?? null,
-          kcal: l.kcal, protein_g: l.protein_g, carbs_g: l.carbs_g, fat_g: l.fat_g,
-          nutrition_source: l.nutrition_source, confidence: l.confidence, grocery_category: l.grocery_category ?? "other",
-        })),
-      });
+      meals.push(toPlanMeal(pick, day, slot, prefs, targets));
     }
   }
+  ensureMustHaves(meals, pools, prefs, targets, gaps);
   return {
     plan: {
       name: `${style.name} (${Math.round(targets.calories_kcal)} kcal)`,
@@ -133,6 +140,55 @@ export function generatePlan(targets: Targets, prefs: GeneratorPrefs, opts: Gene
       meals,
     },
     gaps,
+  };
+}
+
+/**
+ * Make sure each must-have food appears at least once in the week: if one is missing, swap it in
+ * for the slot where a fitting meal exists, on the day with the fewest must-haves.
+ */
+function ensureMustHaves(
+  meals: ExtractedPlan["meals"],
+  pools: Record<(typeof SLOTS)[number], BankMeal[]>,
+  prefs: GeneratorPrefs,
+  targets: Targets,
+  gaps: string[],
+) {
+  const musts = prefs.must_have_foods ?? [];
+  const textOf = (m: ExtractedPlan["meals"][number]) => [m.name, m.instructions ?? "", ...m.ingredients.map((i) => i.name)].join(" ");
+  for (const food of musts) {
+    if (meals.some((m) => mentionsFood(textOf(m), food))) continue;
+    let placed = false;
+    for (const slot of SLOTS) {
+      const pick = pools[slot].find((b) => mentionsFood(mealText(b), food));
+      if (!pick) continue;
+      // Replace this slot on a day whose current meal holds no must-have food.
+      const idx = meals.findIndex((m) => m.slot === slot && !musts.some((f) => mentionsFood(textOf(m), f)));
+      if (idx < 0) continue;
+      meals[idx] = toPlanMeal(pick, meals[idx].day_of_week, slot, prefs, targets);
+      placed = true;
+      break;
+    }
+    if (!placed) gaps.push(`No meal idea with ${food} fits your other preferences. Add one with ${food} on the review screen.`);
+  }
+}
+
+function toPlanMeal(pick: BankMeal, day: number, slot: (typeof SLOTS)[number], prefs: GeneratorPrefs, targets: Targets): ExtractedPlan["meals"][number] {
+  const factor = fitFactor(pick, targets.calories_kcal * SLOT_SHARE[slot]);
+  return {
+    day_of_week: day,
+    slot,
+    name: pick.name,
+    scheduled_time: prefs.meal_times?.[slot] ?? null,
+    instructions: pick.instructions,
+    image_url: null,
+    stated_kcal: null,
+    stated_protein_g: null,
+    ingredients: buildLines(pick, factor).map((l) => ({
+      name: l.name, quantity: l.quantity, unit: l.unit, portion_text: l.portion_text ?? null, grams: l.grams ?? null,
+      kcal: l.kcal, protein_g: l.protein_g, carbs_g: l.carbs_g, fat_g: l.fat_g,
+      nutrition_source: l.nutrition_source, confidence: l.confidence, grocery_category: l.grocery_category ?? "other",
+    })),
   };
 }
 

@@ -44,6 +44,8 @@ export type ProfileInput = z.infer<typeof profileSchema>;
 export const preferencesSchema = z.object({
   preferred_cuisines: z.array(z.string().trim().min(1).max(60)).max(30),
   liked_foods: z.array(z.string().trim().min(1).max(80)).max(100),
+  disliked_cuisines: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  must_have_foods: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
   excluded_ingredients: z.array(z.string().trim().min(1).max(80)).max(100),
   allergens: z.array(z.enum(ALLERGEN_IDS as [AllergenId, ...AllergenId[]])).max(20).default([]),
   cooking_methods: z.array(z.string().trim().min(1).max(80)).max(30),
@@ -117,11 +119,12 @@ export async function updateProfile(tx: Tx, userId: string, p: ProfileInput) {
 
 export async function updatePreferences(tx: Tx, userId: string, p: PreferencesInput) {
   await tx`
-    insert into user_preferences (user_id, preferred_cuisines, liked_foods, excluded_ingredients, allergens, cooking_methods,
-      avoid_cooking_methods, egg_styles, dietary_notes, meal_times)
-    values (${userId}, ${p.preferred_cuisines}, ${p.liked_foods}, ${p.excluded_ingredients}, ${p.allergens ?? []}, ${p.cooking_methods},
-      ${p.avoid_cooking_methods}, ${p.egg_styles}, ${p.dietary_notes}, ${tx.json(p.meal_times)})
+    insert into user_preferences (user_id, preferred_cuisines, liked_foods, disliked_cuisines, must_have_foods, excluded_ingredients, allergens,
+      cooking_methods, avoid_cooking_methods, egg_styles, dietary_notes, meal_times)
+    values (${userId}, ${p.preferred_cuisines}, ${p.liked_foods}, ${p.disliked_cuisines ?? []}, ${p.must_have_foods ?? []}, ${p.excluded_ingredients},
+      ${p.allergens ?? []}, ${p.cooking_methods}, ${p.avoid_cooking_methods}, ${p.egg_styles}, ${p.dietary_notes}, ${tx.json(p.meal_times)})
     on conflict (user_id) do update set preferred_cuisines = excluded.preferred_cuisines, liked_foods = excluded.liked_foods,
+      disliked_cuisines = excluded.disliked_cuisines, must_have_foods = excluded.must_have_foods,
       excluded_ingredients = excluded.excluded_ingredients, allergens = excluded.allergens, cooking_methods = excluded.cooking_methods,
       avoid_cooking_methods = excluded.avoid_cooking_methods, egg_styles = excluded.egg_styles,
       dietary_notes = excluded.dietary_notes, meal_times = excluded.meal_times`;
