@@ -385,6 +385,22 @@ d("services on PostgreSQL", () => {
     expect(s.updated_at).not.toBeNull();
     expect((await svc.getGroceryState(bob, today)).checks).toEqual({});
   });
+  it("remembers the preferred store and caches store matches until the list changes", async () => {
+    const today = (await svc.getDay(alice, "2000-01-01")).today;
+    expect((await svc.getGroceryState(alice, today)).store).toBeNull();
+    await svc.setPreferredStore(alice, "trader_joes");
+    expect((await svc.getGroceryState(alice, today)).store).toBe("trader_joes");
+    expect((await svc.getGroceryState(bob, today)).store).toBeNull();
+    const m = [{ key: "feta|g", section: "dairy" as const, product: "Trader Joe's Feta", availability: "likely" as const }];
+    await svc.saveStoreMatches(alice, today, "trader_joes", "h1", m);
+    await svc.saveStoreMatches(alice, today, "costco", "h2", []);
+    expect(await svc.getStoreMatches(alice, today, "trader_joes", "h1")).toEqual(m);
+    expect(await svc.getStoreMatches(alice, today, "trader_joes", "other")).toBeNull();
+    expect(await svc.getStoreMatches(bob, today, "trader_joes", "h1")).toBeNull();
+    expect((await svc.getGroceryState(alice, today)).checks).toEqual({ "feta|g": "bought", "olive oil|ml": "home" });
+    await svc.setPreferredStore(alice, null);
+    expect((await svc.getGroceryState(alice, today)).store).toBeNull();
+  });
   it("schedules a plan from a start date, with or without weekly repeat", async () => {
     const { addDays } = await import("@/lib/dates");
     const today = (await svc.getDay(bob, "2000-01-01")).today;

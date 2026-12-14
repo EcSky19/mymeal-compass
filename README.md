@@ -151,6 +151,7 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 - Generated from the meals still ahead of you this week, and updated when you move, replace or edit meals.
 - Identical ingredients are combined across meals and units, grouped by aisle (meat and poultry, seafood, dairy and eggs, vegetables, fruits, grains/bread/potatoes, nuts, oils and seasonings, other).
 - Shows US and metric amounts, scales by the number of people eating, and lets you tick off items or mark them as already at home. Ticks and the number of people are saved to your account, so the list is the same on your phone and laptop.
+- **Shop at a specific store:** pick Trader Joe's, Whole Foods, Costco, Kroger, Safeway, Walmart, Target, ALDI, Sprouts, Publix or H-E-B. The list is re-sorted into that chain's usual sections in walking order, each item gets a search link on the chain's site (Amazon for Whole Foods), and Costco shows typical bulk pack sizes and how many to buy. With Claude configured, each item also gets a typical product to look for (house brand first), a regular or bulk pack size, and a flag with a swap when the chain usually doesn't carry it. None of these chains has a public product API, so this is general knowledge, not live stock or prices, and the screen says so. Matches are cached per week and store until the list changes.
 
 ### Nutrition assistant ✅
 - A chat that answers from **your own data** through tools: today's meals and totals, the week, your preferences, food estimates, replacement suggestions and adjustments.
@@ -315,7 +316,7 @@ Defined in [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.s
 | `health_screening` | Private safety answers and disclaimer acceptance (never sent to AI) |
 | `meal_adjustments` | Append-only audit trail of every change |
 | `weight_measurements`, `body_measurements`, `activity_logs` | Progress tracking, with a `source` (`manual` or `apple_health`) |
-| `grocery_lists` | Per-week ticks (`checks`) and number of people, synced across devices |
+| `grocery_lists` | Per-week ticks (`checks`), number of people and cached store matches (`store_matches`), synced across devices |
 | `weekly_reports` | Computed metrics, observations and narrative for each week |
 | `push_subscriptions` | Browser push endpoints for the user's devices |
 | `notification_log` | One row per reminder sent (user, kind, local date), so nothing is sent twice |
