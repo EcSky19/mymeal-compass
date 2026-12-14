@@ -1,20 +1,25 @@
 import Link from "next/link";
-import { CalendarCheck2, Compass, MapPin, RefreshCw, ShoppingBasket, Sparkles } from "lucide-react";
+import { CalendarCheck2, CalendarClock, ChefHat, Compass, LineChart, MapPin, MessageCircle, RefreshCw, ShoppingBasket, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const FEATURES = [
-  { icon: CalendarCheck2, title: "Your plan, not a generic one", body: "Import the weekly plan you already follow from a PDF, Word, Excel or a photo. Review it, approve it, and it becomes your daily guide." },
+  { icon: CalendarCheck2, title: "Your plan, not a generic one", body: "Import the weekly plan you already follow from a PDF, Word, Excel or a photo, or have a 7-day plan created for your targets. Review it, approve it, and it becomes your daily guide." },
+  { icon: ChefHat, title: "Plans built around your tastes", body: "Created plans leave out cuisines you don't like, include your must-have foods every week, favour the cooking methods you prefer and never use the ones you avoid. Allergies are always excluded.", isNew: true },
+  { icon: CalendarClock, title: "Start when you're ready", body: "Pick the date a plan starts and whether it repeats every week. Schedule next week's plan while the current one keeps running.", isNew: true },
   { icon: RefreshCw, title: "One tap to log", body: "Mark meals as eaten, or record exactly how much you had down to each ingredient. Totals update instantly and accurately." },
   { icon: Sparkles, title: "Adapts to your real day", body: "Ate out or skipped lunch? See what you can reasonably eat next, without guilt, extreme restriction or compensation." },
-  { icon: MapPin, title: "Food near you", body: "When you're away from home, find nearby options that fit your plan, with clear sources for every estimate." },
-  { icon: ShoppingBasket, title: "Groceries and progress", body: "Shopping lists from your plan, weight trends over time, and a calm weekly report." },
+  { icon: MapPin, title: "Food near you", body: "When you're away from home, find nearby places and dishes that fit what's left of your day, with clear sources for every estimate." },
+  { icon: ShoppingBasket, title: "Shop at your store", body: "Your week's grocery list, sorted into the usual sections at Trader Joe's, Whole Foods, Costco and other chains, with search links and typical bulk packs. Based on general store knowledge, not live stock or prices.", isNew: true },
+  { icon: LineChart, title: "Progress and weekly reports", body: "Weight trends, calories and protein over time, a calm weekly report, gentle reminders, barcode scanning and Apple Health sync." },
+  { icon: MessageCircle, title: "An assistant that knows your plan", body: "Ask what to have for dinner or log food in plain words. It answers from your own data and changes nothing until you confirm." },
 ];
 
 const COMPARE = [
-  ["Meal planning", "Generic or manual", "Your imported personal plan"],
+  ["Meal planning", "Generic or manual", "Your imported plan, or one created for your tastes"],
   ["Food tracking", "Search and log every food", "One-tap meal completion"],
   ["Unplanned meals", "Record the excess", "Adjust the rest of the day"],
   ["Eating out", "Search individual foods", "Nearby meals that fit your plan"],
+  ["Groceries", "A separate app", "A list from your plan, sorted for your store"],
   ["Daily decisions", "You do the math", "You see what to eat next"],
 ];
 
@@ -38,7 +43,10 @@ export default function Landing() {
         <section className="grid gap-4 md:grid-cols-3">
           {FEATURES.map((f) => (
             <div key={f.title} className="rounded-[var(--radius-card)] border border-border bg-surface p-5">
-              <f.icon className="size-6 text-olive" />
+              <div className="flex items-center justify-between">
+                <f.icon className="size-6 text-olive" />
+                {f.isNew && <span className="rounded-full bg-olive-soft px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-olive-strong">New</span>}
+              </div>
               <h2 className="mt-3 font-display text-lg font-semibold">{f.title}</h2>
               <p className="mt-1 text-sm text-muted">{f.body}</p>
             </div>

@@ -10,6 +10,15 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
   <img src="docs/screenshots/13-desktop-dark.png" alt="Today dashboard on desktop, dark mode" width="760">
 </p>
 
+**Live at [mymealcompass.mingly.ai](https://mymealcompass.mingly.ai/).**
+
+### What's new
+- **Plans that fit your tastes.** Created plans leave out cuisines you don't like, include every must-have food at least once a week, favour the cooking methods you prefer and never use the ones you avoid. [More](#plan-generator-and-plan-library-)
+- **Plan start dates and weekly repeat.** Choose when a plan starts and whether it repeats, and schedule next week's plan while the current one keeps running. [More](#plan-schedule-)
+- **Shop at a specific store.** The grocery list re-sorts into the usual sections at Trader Joe's, Whole Foods, Costco and eight other chains, with search links and Costco bulk packs. This is general store knowledge, not live stock or prices. [More](#grocery-list-)
+- **Your own Meal Compass.** Once signed in, the header reads "*&lt;your first name&gt;*'s Meal Compass".
+- **Google and Facebook sign-in**, and the app's AI features now run on the Claude API.
+
 ---
 
 ## Contents
@@ -46,10 +55,10 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 | Food tracking | Search and log every food | One tap to mark a planned meal as eaten |
 | Partial meals | Re-enter everything | Adjust any ingredient (3 oz of a 5 oz chicken portion) and totals recalculate |
 | Unplanned meals | Record the excess | Describe it in plain words, and the rest of the day adapts |
-| No plan yet | Start from a blank diary | Generate a 7-day plan sized to your targets and allergies |
+| No plan yet | Start from a blank diary | Generate a 7-day plan sized to your targets, tastes and allergies |
 | Safety | Any target accepted | Health screening, calorie floors and a weekly pace cap |
 | Eating out | Search individual foods | Real nearby places, with dishes sized to what's left of your day |
-| Groceries | A separate app | Shopping list generated from your plan |
+| Groceries | A separate app | Shopping list from your plan, sorted for the store you shop at |
 | Tone | Streaks and red numbers | Occasional deviations are normal. Nothing suggests skipping meals or compensating |
 
 ---
@@ -59,7 +68,8 @@ It is a multi-user app: anyone can sign up, import their own plan, and set their
 Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ planned for a later phase.
 
 ### Accounts and onboarding ✅
-- Email + password sign-up, password sign-in, or a one-time magic link (Supabase Auth).
+- Email + password sign-up, password sign-in, a one-time magic link, or **Continue with Google / Facebook** when those providers are turned on (Supabase Auth). New accounts from Google or Facebook take their name from the provider profile.
+- Once signed in, the header is personalised: **"Ana's Meal Compass"** (your first name; plain "MyMeal Compass" when no name is set).
 - A 6-step onboarding wizard for any user: about you (including activity level and birth year; the app is for adults 18+), health and safety, a starting preset, daily targets with a suggested starting point, food preferences and allergies, and how to start (create a plan for me, import your own, use the sample Mediterranean plan, or add meals yourself).
 - Presets: **Mediterranean weight loss** (about 1,750 kcal, 115–130 g protein, Greek/Turkish/Mediterranean preferences and exclusions), **Balanced high protein**, and **Start from scratch**.
 
@@ -80,14 +90,24 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 - Name, units (US lb/in or metric kg/cm, converted automatically), time zone, main goal, starting/goal weight, height, sex, birth year, activity level, light/dark/system theme.
 - **Nutrition targets:** daily calories and a protein range. Targets are versioned by date, so past days keep the targets they were planned with. Targets never change automatically.
 - **Allergies** (peanuts, tree nuts, dairy, eggs, fish, shellfish, wheat, gluten, soy, sesame) are **hard exclusions**, separate from dislikes. Every generated plan, suggestion, AI idea and assistant answer is checked against them by code, and meals in your own plan that contain one are flagged.
-- **Food preferences:** favourite cuisines, foods you enjoy, ingredients to never suggest, cooking methods to use and avoid, egg styles, usual meal times and free-text notes.
+- **Food preferences:** favourite cuisines, **cuisines you don't like**, foods you enjoy, **must-have foods**, ingredients to never suggest, cooking methods you prefer and avoid, egg styles, usual meal times and free-text notes. Set them in onboarding or **Settings → Food preferences**.
 - **Your data:** export everything as JSON, sign out, or permanently delete the account and all files.
 
 ### Plan generator and plan library ✅
 - **Create a plan for me:** pick a style (Mediterranean week, High-protein everyday, Pescatarian, Vegetarian, Plant-based, Quick and simple) and get 7 days × 4 meals sized to your calorie and protein targets.
 - The **standard generator** builds meals only from a built-in bank of recipes made of USDA reference foods, so every number is computed by code. It respects allergies, "never suggest" ingredients and the diet, avoids repeating a meal on consecutive days, and reports any slot it couldn't fill.
-- With Claude configured, an **AI mode** writes more varied recipes. Its meals are re-checked for allergens (any hit is swapped for a bank meal) and validated like an import.
+- **Your tastes shape the week:**
+  - Disliked cuisines are left out (unless nothing else fits a slot).
+  - Every must-have food appears at least once in the week, or the app says why it couldn't.
+  - Preferred cooking methods are favoured and avoided ones are never used. Free text is mapped onto common methods (so "no deep frying" works), and a method you don't list is allowed.
+- With Claude configured, an **AI mode** writes more varied recipes under the same rules. Its meals are re-checked for allergens and avoided cooking methods (any hit is swapped for a bank meal) and validated like an import.
 - **Shuffle** gives a different week. Either way, the plan lands on the same review screen as an import, so you can edit it before approving.
+
+### Plan schedule ✅
+- Every plan has a **start date** (today by default) and a **Repeat every week** setting (on by default).
+- The plan in effect on a day is the one with the latest start date on or before it, so you can **schedule next week's plan** while the current one keeps running until the day before.
+- A plan that doesn't repeat runs for 7 days from its start date, then stops.
+- Set it when you approve an import, from **Make active**, or with **Change schedule** on My meal plans and the plan page. Days you've already logged keep what you recorded.
 
 ### Meal plan import ✅
 - Upload **PDF, Word (.docx), Excel (.xlsx), text/CSV, or an image**, paste text, or enter a plan by hand.
@@ -189,9 +209,13 @@ Status key: ✅ available now · 🧪 partial (works, more coming) · 🗓️ pl
 | --- | --- | --- |
 | <img src="docs/screenshots/08-week.png" width="230" alt="Weekly planner"> | <img src="docs/screenshots/09-import-review.png" width="230" alt="Import review screen"> | <img src="docs/screenshots/11-grocery.png" width="230" alt="Grocery list"> |
 
-| Progress | Landing page |
+| Plan start date and repeat | Food preferences | Progress |
+| --- | --- | --- |
+| <img src="docs/screenshots/15-plan-schedule.png" width="230" alt="Make active sheet with start date and repeat every week"> | <img src="docs/screenshots/16-food-preferences.png" width="230" alt="Food preferences with disliked cuisines and must-have foods"> | <img src="docs/screenshots/12-progress.png" width="230" alt="Progress"> |
+
+| Shopping at Costco | Landing page |
 | --- | --- |
-| <img src="docs/screenshots/12-progress.png" width="230" alt="Progress"> | <img src="docs/screenshots/14-landing.png" width="460" alt="Landing page"> |
+| <img src="docs/screenshots/17-store-costco.png" width="460" alt="Grocery list sorted into Costco sections with typical bulk packs"> | <img src="docs/screenshots/14-landing.png" width="460" alt="Landing page"> |
 
 ---
 
@@ -865,6 +889,14 @@ During development the app was also exercised end to end in Chrome (16 Phase 1 f
 - [x] Configurable, non-judgmental push reminders with quiet hours
 - [x] Barcode scanning (camera or typed) and food photo analysis
 - [x] Apple Health via a personal Shortcut token
+
+### Since Phase 4 ✅
+- [x] Self-hosting with Docker, Nginx and a deploy script; AI layer on the Claude API
+- [x] Google and Facebook sign-in, public privacy page
+- [x] Plan start dates and weekly repeat, with scheduled plans
+- [x] Plan generation honours disliked cuisines, must-have foods and cooking methods
+- [x] Store-specific shopping lists (Trader Joe's, Whole Foods, Costco and more)
+- [x] Personalised "&lt;Name&gt;'s Meal Compass" header
 
 ---
 
