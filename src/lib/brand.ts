@@ -24,3 +24,9 @@ export function brandName(displayName: string | null | undefined, email?: string
   const first = firstName(displayName, email);
   return first ? `${possessive(first)} Meal Compass` : APP_NAME;
 }
+
+/** "Bob’s" when we know the user's first name, otherwise null (use APP_NAME). */
+export function brandOwner(displayName: string | null | undefined, email?: string | null): string | null {
+  const first = firstName(displayName, email);
+  return first ? possessive(first) : null;
+}

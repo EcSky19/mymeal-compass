@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandName, firstName, possessive } from "@/lib/brand";
+import { brandName, brandOwner, firstName, possessive } from "@/lib/brand";
 
 describe("brandName", () => {
   it("uses the first name", () => {
@@ -23,5 +23,12 @@ describe("brandName", () => {
     expect(firstName("José")).toBe("José");
     expect(firstName("Anne-Marie")).toBe("Anne-Marie");
     expect(firstName("D'Andre")).toBe("D'Andre");
+  });
+});
+
+describe("brandOwner", () => {
+  it("returns the possessive first name or null", () => {
+    expect(brandOwner("Alexandria Smith")).toBe("Alexandria’s");
+    expect(brandOwner(null)).toBeNull();
   });
 });

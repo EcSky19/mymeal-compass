@@ -6,7 +6,7 @@ import { CalendarDays, Compass, LineChart, MapPin, MoreHorizontal, Sparkles, Sun
 import { useApi } from "@/lib/client/api";
 import type { Me } from "@/lib/client/types";
 import { cn } from "@/lib/utils";
-import { brandName } from "@/lib/brand";
+import { APP_NAME, brandName, brandOwner } from "@/lib/brand";
 import { Skeleton } from "@/components/ui/states";
 import { MeContext } from "./me-context";
 import { SECONDARY } from "./nav";
@@ -76,13 +76,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const brand = brandName(me.profile?.display_name, me.user.email);
+  const owner = brandOwner(me.profile?.display_name, me.user.email);
 
   return (
     <MeContext value={{ me, refresh: mutate }}>
       <div className="min-h-dvh md:grid md:grid-cols-[240px_1fr]">
         <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-border bg-surface/70 p-5 md:flex">
-          <Link href="/today" title={brand} className="flex min-w-0 items-center gap-2 font-display text-xl font-semibold">
-            <Compass className="size-6 shrink-0 text-olive" /> <span className="truncate">{brand}</span>
+          <Link href="/today" title={brand} className="flex min-w-0 items-center gap-2 font-display text-xl font-semibold leading-tight">
+            <Compass className="size-6 shrink-0 text-olive" />
+            {owner ? (
+              <span className="flex min-w-0 flex-col break-words">
+                <span>{owner}</span>
+                <span>Meal Compass</span>
+              </span>
+            ) : (
+              <span className="min-w-0 break-words">{APP_NAME}</span>
+            )}
           </Link>
           <nav className="flex flex-col gap-1">
             {NAV.map((n) => (
@@ -104,8 +113,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
         <div className="flex min-h-dvh flex-col">
           <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/60 bg-background/85 px-4 py-3 backdrop-blur md:hidden">
-            <Link href="/today" title={brand} className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold">
-              <Compass className="size-5 shrink-0 text-olive" /> <span className="truncate">{brand}</span>
+            <Link href="/today" title={brand} className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold leading-tight">
+              <Compass className="size-5 shrink-0 text-olive" /> <span className="min-w-0 break-words">{brand}</span>
             </Link>
             <Link href="/more" aria-label="More pages" className="shrink-0 rounded-full p-2 hover:bg-surface-2"><MoreHorizontal className="size-5" /></Link>
           </header>
