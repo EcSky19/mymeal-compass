@@ -23,6 +23,8 @@ export interface Me {
   preferences: {
     preferred_cuisines: string[];
     liked_foods: string[];
+    disliked_cuisines?: string[];
+    must_have_foods?: string[];
     excluded_ingredients: string[];
     allergens: string[];
     cooking_methods: string[];

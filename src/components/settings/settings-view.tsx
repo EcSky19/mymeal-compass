@@ -72,7 +72,7 @@ export function SettingsView() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Food preferences</CardTitle><CardDescription>Used for replacements and suggestions. Excluded ingredients are never suggested.</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Food preferences</CardTitle><CardDescription>Used for plans the app creates for you, replacements and suggestions. Allergies, excluded ingredients and cooking methods to avoid are never used.</CardDescription></CardHeader>
         <CardContent className="space-y-4">
           <PreferencesFields value={prefs} onChange={setPrefs} />
           <Button loading={busy === "prefs"} onClick={() => save("prefs", () => api("/api/preferences", { method: "PUT", body: preferencesPayload(prefs) }))}>Save preferences</Button>
