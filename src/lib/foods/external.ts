@@ -1,22 +1,12 @@
 import "server-only";
 import { env } from "../env";
 import { HttpError } from "../api";
-import type { Confidence, GroceryCategory, NutritionSource } from "../nutrition/types";
 import { categorizeIngredient } from "../nutrition/categorize";
-import { searchReference, type ReferenceFood } from "./reference";
+import { searchReference } from "./reference";
+import { fromReference, type FoodResult } from "./result";
 
-/** A food from any source, normalised to per-100 g values. */
-export interface FoodResult {
-  id: string; // "ref:egg", "usda:171287", "off:3017620422003"
-  name: string;
-  brand: string | null;
-  source: NutritionSource;
-  confidence: Confidence;
-  per100g: { kcal: number; protein_g: number; carbs_g: number | null; fat_g: number | null };
-  units: Record<string, number>;
-  category: GroceryCategory;
-  serving: { quantity: number; unit: string; grams: number } | null;
-}
+export type { FoodResult };
+export { fromReference };
 
 const TIMEOUT_MS = 4000;
 // Generic client name only: no user or account details go to third parties.
@@ -30,11 +20,6 @@ async function getJson(url: string): Promise<unknown | null> {
   } catch {
     return null;
   }
-}
-
-export function fromReference(r: ReferenceFood): FoodResult {
-  const serving = r.units.default ? { quantity: 1, unit: "serving", grams: r.units.default } : null;
-  return { id: `ref:${r.id}`, name: r.name, brand: null, source: "usda", confidence: "medium", per100g: r.per100g, units: r.units, category: r.category, serving };
 }
 
 // ---------------------------------------------------------------------------

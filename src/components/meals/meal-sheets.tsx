@@ -1,12 +1,15 @@
 "use client";
-import { useMemo, useState } from "react";
-import { Heart, Plus, Trash2 } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Heart, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { useApi } from "@/lib/client/api";
+import { api, useApi } from "@/lib/client/api";
+import { toast } from "@/components/ui/toast";
 import type { DayMealDTO } from "@/lib/client/types";
-import { portion, SLOT_LABEL } from "@/lib/client/format";
+import { portion, SLOT_LABEL, SOURCE_LABEL } from "@/lib/client/format";
+import { defaultPortion, nutritionForPortion, type FoodResult } from "@/lib/foods/result";
+import type { ParsedFood } from "@/lib/logging/parse";
 import { plannedTotals, scaleLine } from "@/lib/nutrition/calc";
 import { compatibleUnits, formatQuantity } from "@/lib/nutrition/units";
 import { categorizeIngredient } from "@/lib/nutrition/categorize";
@@ -15,6 +18,7 @@ import { checkMeal } from "@/lib/nutrition/allergens";
 import { useMe } from "@/components/app/me-context";
 import { DescribeFood, SuggestionsTab, type LoggedItem } from "./ai-sheets";
 import { BarcodeFood } from "./barcode-food";
+import { FoodAutocomplete } from "./food-autocomplete";
 
 type Line = DayMealDTO["lines"][number];
 
@@ -155,6 +159,10 @@ export interface EditableLine {
   grocery_category: string;
   portion_text?: string | null;
   grams?: number | null;
+  /** Per-100 g values of a food picked from search: quantity and unit changes recalculate from it. */
+  basis?: Pick<FoodResult, "per100g" | "units"> | null;
+  /** Nutrition came from a lookup or estimate in this edit, so keep its source, confidence and grams. */
+  auto?: boolean;
 }
 
 export function toEditable(l: Partial<Line>): EditableLine {
@@ -176,6 +184,7 @@ export function toEditable(l: Partial<Line>): EditableLine {
 }
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
+const str = (n: number | null | undefined) => (n == null ? "" : String(Math.round(n * 10) / 10));
 
 export function fromEditable(e: EditableLine, original?: Line) {
   const quantity = num(e.quantity);
@@ -185,43 +194,177 @@ export function fromEditable(e: EditableLine, original?: Line) {
   const c = num(e.carbs_g);
   const f = num(e.fat_g);
   const changed = !original || original.kcal !== k || original.protein_g !== p || original.name !== e.name || original.quantity !== quantity || original.unit !== e.unit;
+  const keep = Boolean(e.auto) || !changed;
   return {
     ...(e.id ? { id: e.id } : {}),
     name: e.name.trim(),
     quantity,
     unit: e.unit.trim() || "serving",
     portion_text: changed ? null : e.portion_text ?? null,
-    grams: changed ? null : e.grams ?? null,
+    grams: keep ? e.grams ?? null : null,
     kcal: k,
     protein_g: p,
     carbs_g: c,
     fat_g: f,
-    nutrition_source: (changed ? "user" : e.nutrition_source) as Line["nutrition_source"],
-    confidence: (changed ? "medium" : e.confidence) as Line["confidence"],
+    nutrition_source: (keep ? e.nutrition_source : "user") as Line["nutrition_source"],
+    confidence: (keep ? e.confidence : "medium") as Line["confidence"],
     grocery_category: (e.grocery_category === "other" ? categorizeIngredient(e.name) : e.grocery_category) as NonNullable<Line["grocery_category"]>,
   };
 }
 
+/** A line filled from a food picked in the type-ahead, at its default portion. */
+export function lineFromFood(l: EditableLine, food: FoodResult): EditableLine {
+  const portion = defaultPortion(food);
+  const n = nutritionForPortion(food, portion.quantity, portion.unit);
+  return {
+    ...l,
+    name: food.brand ? `${food.name} (${food.brand})` : food.name,
+    quantity: String(portion.quantity),
+    unit: portion.unit,
+    kcal: str(n?.kcal ?? food.per100g.kcal),
+    protein_g: str(n?.protein_g ?? food.per100g.protein_g),
+    carbs_g: str(n ? n.carbs_g : food.per100g.carbs_g),
+    fat_g: str(n ? n.fat_g : food.per100g.fat_g),
+    grams: n?.grams ?? 100,
+    nutrition_source: food.source,
+    confidence: food.confidence,
+    grocery_category: food.category,
+    portion_text: null,
+    basis: { per100g: food.per100g, units: food.units },
+    auto: true,
+  };
+}
+
+/** Recalculate a picked food's values after its quantity or unit changed. */
+function rescale(l: EditableLine): EditableLine {
+  if (!l.basis) return l;
+  const q = num(l.quantity);
+  const n = q != null ? nutritionForPortion(l.basis, q, l.unit) : null;
+  if (!n) return l; // unit we can't convert: keep the last values
+  return { ...l, kcal: str(n.kcal), protein_g: str(n.protein_g), carbs_g: str(n.carbs_g), fat_g: str(n.fat_g), grams: n.grams };
+}
+
+const needsNutrition = (l: EditableLine) => l.name.trim().length >= 2 && (num(l.kcal) == null || num(l.protein_g) == null);
+
+/**
+ * Estimate calories and macros for a free-text ingredient (AI when configured, typical
+ * USDA values otherwise). Returns null when nothing could be estimated.
+ */
+export async function estimateLine(l: EditableLine): Promise<EditableLine | null> {
+  const q = num(l.quantity);
+  const amount = q != null && q > 0 ? `${formatQuantity(q)} ${l.unit.trim() || "serving"} ` : "";
+  // Commas would split one ingredient ("Greek yogurt, plain") into several.
+  const text = `${amount}${l.name.trim().replace(/[,;]+/g, " ")}`;
+  try {
+    const r = await api<ParsedFood>("/api/log/parse", { body: { text } });
+    if (!r.items.length || !r.items.every((i) => i.kcal != null && i.protein_g != null)) return null;
+    const grams = r.items.every((i) => i.grams != null) ? r.items.reduce((a, i) => a + i.grams!, 0) : null;
+    return {
+      ...l,
+      kcal: str(r.totals.kcal),
+      protein_g: str(r.totals.protein_g),
+      carbs_g: str(r.totals.carbs_g),
+      fat_g: str(r.totals.fat_g),
+      grams: grams != null ? Math.round(grams) : null,
+      nutrition_source: r.method === "ai" ? "ai_estimate" : r.items[0].nutrition_source,
+      confidence: r.confidence,
+      grocery_category: l.grocery_category === "other" ? r.items[0].grocery_category : l.grocery_category,
+      portion_text: null,
+      basis: null,
+      auto: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Fill in any ingredient that has a name but no calories or protein yet. */
+export async function fillMissingNutrition(lines: EditableLine[]): Promise<EditableLine[]> {
+  return Promise.all(lines.map(async (l) => (needsNutrition(l) ? (await estimateLine(l)) ?? l : l)));
+}
+
+/** Every line has a name and an amount (nutrition can still be estimated on save). */
+export const linesReady = (lines: EditableLine[]) => lines.length > 0 && lines.every((l) => l.name.trim() && (num(l.quantity) ?? 0) > 0);
+
+/** "Add calories and protein for X" when some lines still have no values, else null. */
+export function missingNutritionMessage(lines: EditableLine[]): string | null {
+  const missing = lines.filter((l) => num(l.kcal) == null || num(l.protein_g) == null).map((l) => l.name.trim() || "the unnamed ingredient");
+  return missing.length ? `We couldn't estimate ${missing.join(", ")}. Add calories and protein, or pick a suggestion as you type.` : null;
+}
+
+/**
+ * Save helper for sheets that use LineEditor: estimates anything missing, updates the
+ * lines, then returns the parsed lines, or null (after a toast) if values are still missing.
+ */
+export async function completeLines(lines: EditableLine[], setLines: (l: EditableLine[]) => void, originals: Line[] = []) {
+  const filled = await fillMissingNutrition(lines);
+  setLines(filled);
+  const msg = missingNutritionMessage(filled);
+  if (msg) {
+    toast.error(msg);
+    return null;
+  }
+  const parsed = filled.map((l, i) => fromEditable(l, originals.find((x) => x.id === l.id) ?? originals[i]));
+  return parsed.every(Boolean) ? (parsed as NonNullable<ReturnType<typeof fromEditable>>[]) : null;
+}
+
 export function LineEditor({ lines, onChange }: { lines: EditableLine[]; onChange: (l: EditableLine[]) => void }) {
+  // Estimates finish after the user may have edited other lines: always apply them to the latest lines.
+  const latest = useRef(lines);
+  useLayoutEffect(() => { latest.current = lines; }, [lines]);
+  const [estimating, setEstimating] = useState<Set<number>>(new Set());
+  const [failed, setFailed] = useState<Set<number>>(new Set());
   const set = (i: number, patch: Partial<EditableLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const setAmount = (i: number, patch: Partial<EditableLine>) => onChange(lines.map((l, j) => (j === i ? rescale({ ...l, ...patch }) : l)));
+  const setValue = (i: number, patch: Partial<EditableLine>) => set(i, { ...patch, basis: null, auto: false });
+  const toggle = (s: Set<number>, i: number, on: boolean) => { const n = new Set(s); if (on) n.add(i); else n.delete(i); return n; };
+
+  async function estimate(i: number) {
+    const line = latest.current[i];
+    if (!line || estimating.has(i)) return;
+    setEstimating((s) => toggle(s, i, true));
+    setFailed((s) => toggle(s, i, false));
+    const est = await estimateLine(line);
+    setEstimating((s) => toggle(s, i, false));
+    const now = latest.current[i];
+    if (!now || now.name !== line.name) return; // the user changed it meanwhile
+    if (!est) return setFailed((s) => toggle(s, i, true));
+    onChange(latest.current.map((l, j) => (j === i ? est : l)));
+  }
+
   return (
     <div className="space-y-3">
       {lines.map((l, i) => (
         <div key={i} className="rounded-2xl border border-border p-3">
           <div className="flex gap-2">
-            <Input placeholder="Ingredient" value={l.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Ingredient name" />
-            <Button variant="ghost" size="icon" aria-label="Remove ingredient" onClick={() => onChange(lines.filter((_, j) => j !== i))} disabled={lines.length === 1}>
+            <FoodAutocomplete
+              value={l.name}
+              onChange={(name) => { setFailed((s) => toggle(s, i, false)); set(i, { name, basis: null, auto: false }); }}
+              onPick={(food) => { setFailed((s) => toggle(s, i, false)); onChange(lines.map((x, j) => (j === i ? lineFromFood(x, food) : x))); }}
+              onBlur={() => { if (needsNutrition(latest.current[i] ?? l)) void estimate(i); }}
+            />
+            <Button variant="ghost" size="icon" aria-label="Remove ingredient" onClick={() => { setEstimating(new Set()); setFailed(new Set()); onChange(lines.filter((_, j) => j !== i)); }} disabled={lines.length === 1}>
               <Trash2 />
             </Button>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
-            <Input inputMode="decimal" placeholder="Qty" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} aria-label="Quantity" />
-            <Input placeholder="Unit" value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} aria-label="Unit" />
-            <Input inputMode="decimal" placeholder="kcal" value={l.kcal} onChange={(e) => set(i, { kcal: e.target.value })} aria-label="Calories" />
-            <Input inputMode="decimal" placeholder="Protein g" value={l.protein_g} onChange={(e) => set(i, { protein_g: e.target.value })} aria-label="Protein grams" />
-            <Input inputMode="decimal" placeholder="Carbs g" value={l.carbs_g} onChange={(e) => set(i, { carbs_g: e.target.value })} aria-label="Carbohydrate grams" />
-            <Input inputMode="decimal" placeholder="Fat g" value={l.fat_g} onChange={(e) => set(i, { fat_g: e.target.value })} aria-label="Fat grams" />
+            <Input inputMode="decimal" placeholder="Qty" value={l.quantity} onChange={(e) => setAmount(i, { quantity: e.target.value })} aria-label="Quantity" />
+            <Input placeholder="Unit" value={l.unit} onChange={(e) => setAmount(i, { unit: e.target.value })} aria-label="Unit" />
+            <Input inputMode="decimal" placeholder="kcal" value={l.kcal} onChange={(e) => setValue(i, { kcal: e.target.value })} aria-label="Calories" />
+            <Input inputMode="decimal" placeholder="Protein g" value={l.protein_g} onChange={(e) => setValue(i, { protein_g: e.target.value })} aria-label="Protein grams" />
+            <Input inputMode="decimal" placeholder="Carbs g" value={l.carbs_g} onChange={(e) => setValue(i, { carbs_g: e.target.value })} aria-label="Carbohydrate grams" />
+            <Input inputMode="decimal" placeholder="Fat g" value={l.fat_g} onChange={(e) => setValue(i, { fat_g: e.target.value })} aria-label="Fat grams" />
           </div>
+          {estimating.has(i) ? (
+            <p className="mt-1.5 flex items-center gap-1 text-xs text-muted" aria-live="polite"><Loader2 className="size-3 animate-spin" /> Estimating nutrition…</p>
+          ) : needsNutrition(l) ? (
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+              {failed.has(i) ? "We couldn't estimate this one. Enter calories and protein, or try a more common name." : "Pick a suggestion, or we'll estimate the nutrition for you."}
+              <button type="button" className="inline-flex items-center gap-1 font-medium text-sea hover:underline" onClick={() => void estimate(i)}><Sparkles className="size-3" /> Estimate now</button>
+            </p>
+          ) : l.auto ? (
+            <p className="mt-1.5 text-xs text-muted">{SOURCE_LABEL[l.nutrition_source] ?? l.nutrition_source}{l.grams ? ` · about ${l.grams} g` : ""}{l.basis ? " · updates with the amount" : ""}</p>
+          ) : null}
         </div>
       ))}
       <Button variant="outline" size="sm" onClick={() => onChange([...lines, toEditable({})])}>
@@ -271,8 +414,18 @@ export function ReplaceSheet({
     onSubmit({ source: src, name, instructions, lines: ls.map((l) => fromEditable(toEditable({ ...l, id: undefined }))) });
 
   const manualLines = lines.map((l) => fromEditable(l));
-  const manualValid = name.trim() && manualLines.every(Boolean);
-  const manualTotals = manualValid ? plannedTotals(manualLines.map((l, i) => ({ ...l!, id: String(i) }))) : null;
+  const manualValid = Boolean(name.trim()) && linesReady(lines);
+  const manualTotals = manualLines.every(Boolean) ? plannedTotals(manualLines.map((l, i) => ({ ...l!, id: String(i) }))) : null;
+  const [estimatingSave, setEstimatingSave] = useState(false);
+  async function submitManual() {
+    setEstimatingSave(true);
+    try {
+      const done = await completeLines(lines, setLines);
+      if (done) onSubmit({ source: "manual", name: name.trim(), instructions: null, lines: done });
+    } finally {
+      setEstimatingSave(false);
+    }
+  }
 
   return (
     <Sheet
@@ -284,7 +437,7 @@ export function ReplaceSheet({
         tab === "manual" ? (
           <>
             {manualTotals && <span className="mr-auto text-sm">{kcal(manualTotals.kcal)} kcal · {manualTotals.protein_g} g protein</span>}
-            <Button loading={busy} disabled={!manualValid} onClick={() => onSubmit({ source: "manual", name: name.trim(), instructions: null, lines: manualLines })}>
+            <Button loading={busy || estimatingSave} disabled={!manualValid} onClick={() => void submitManual()}>
               Use this meal
             </Button>
           </>
@@ -348,7 +501,7 @@ export function ReplaceSheet({
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grilled sea bass with rice" />
           </Field>
           <LineEditor lines={lines} onChange={setLines} />
-          <p className="text-xs text-muted">Values you enter are labelled &ldquo;Entered by you&rdquo;.</p>
+          <p className="text-xs text-muted">Start typing to pick a food and its nutrition fills in. Values you type yourself are labelled &ldquo;Entered by you&rdquo;.</p>
         </div>
       )}
     </Sheet>
@@ -412,7 +565,16 @@ export function ServingSheet({ meal, open, onOpenChange, onScale, onEdit, busy }
   const [lines, setLines] = useState<EditableLine[]>(() => meal.lines.map(toEditable));
   const [name, setName] = useState(meal.name);
   const f = Number(factor);
-  const parsed = lines.map((l, i) => fromEditable(l, meal.lines.find((x) => x.id === l.id) ?? meal.lines[i]));
+  const [estimatingSave, setEstimatingSave] = useState(false);
+  async function saveIngredients() {
+    setEstimatingSave(true);
+    try {
+      const done = await completeLines(lines, setLines, meal.lines);
+      if (done) onEdit(done, name);
+    } finally {
+      setEstimatingSave(false);
+    }
+  }
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title="Change today's plan" description="Adjust serving size or swap ingredients for this day only. Your weekly plan is not changed.">
       <div className="space-y-6">
@@ -431,7 +593,7 @@ export function ServingSheet({ meal, open, onOpenChange, onScale, onEdit, busy }
           <p className="text-sm font-medium">Ingredients</p>
           <Field label="Meal name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <LineEditor lines={lines} onChange={setLines} />
-          <Button size="sm" loading={busy} disabled={!parsed.every(Boolean) || !name.trim()} onClick={() => onEdit(parsed as NonNullable<ReturnType<typeof fromEditable>>[], name)}>
+          <Button size="sm" loading={busy || estimatingSave} disabled={!linesReady(lines) || !name.trim()} onClick={() => void saveIngredients()}>
             Save ingredients
           </Button>
         </div>

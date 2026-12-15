@@ -81,7 +81,8 @@ export const REFERENCE_FOODS: ReferenceFood[] = [
   f("croissant", "Croissant, butter", ["croissant"], [406, 8.2, 45.8, 21], { piece: 57, default: 57 }, "grains_bread", ["vegetarian", "treat"]),
   f("cereal", "Breakfast cereal (corn flakes)", ["cereal", "corn flakes"], [357, 7.5, 84, 0.4], { cup: 28, bowl: 40, default: 28 }, "grains_bread", ["vegetarian", "vegan", "carb"]),
   f("granola", "Granola", ["granola"], [471, 10, 64, 20], { cup: 122, default: 30 }, "grains_bread", ["vegetarian", "carb"]),
-  f("potato", "Potato, baked", ["potato", "potatoes", "baked potato", "roasted potatoes", "boiled potatoes"], [93, 2.5, 21.2, 0.1], { default: 173, medium: 173, small: 138, large: 299, cup: 122 }, "grains_bread", ["vegetarian", "vegan", "carb"]),
+  f("potato", "Potato, baked", ["potato", "potatoes", "baked potato", "boiled potatoes", "roasted potatoes no added oil", "roasted potatoes no oil"], [93, 2.5, 21.2, 0.1], { default: 173, medium: 173, small: 138, large: 299, cup: 122 }, "grains_bread", ["vegetarian", "vegan", "carb"]),
+  f("roasted-potatoes", "Roasted potatoes (with oil)", ["roasted potatoes", "roast potatoes", "roasted potato", "oven roasted potatoes", "potatoes roasted", "rosemary potatoes"], [149, 2.5, 22, 5.8], { default: 150, serving: 150, cup: 120, small: 100, medium: 150, large: 225 }, "grains_bread", ["vegetarian", "vegan", "carb"]),
   f("sweet-potato", "Sweet potato, baked", ["sweet potato", "sweet potatoes", "yam"], [90, 2.0, 20.7, 0.2], { default: 150, medium: 150, small: 100, large: 180, cup: 200 }, "vegetables", ["vegetarian", "vegan", "carb"]),
 
   // Fruit
@@ -169,10 +170,13 @@ export function searchReference(q: string, limit = 8): ReferenceFood[] {
   if (!t) return [];
   const scored = REFERENCE_FOODS.map((food) => {
     const names = [food.name, ...food.aliases].map(norm);
-    const best = Math.max(...names.map((n) => (n === t ? 3 : n.startsWith(t) ? 2 : n.includes(t) || t.includes(n) ? 1 : 0)));
-    return { food, best };
+    const scores = names.map((n) => (n === t ? 3 : n.startsWith(t) ? 2 : n.includes(t) || t.includes(n) ? 1 : 0));
+    const best = Math.max(...scores);
+    // Ties go to the closest (shortest) matching name: "roasted pot" → "roasted potatoes" before "roasted potatoes no added oil".
+    const len = Math.min(...names.filter((_, i) => scores[i] === best).map((n) => n.length));
+    return { food, best, len };
   }).filter((x) => x.best > 0);
-  return scored.sort((a, b) => b.best - a.best).slice(0, limit).map((x) => x.food);
+  return scored.sort((a, b) => b.best - a.best || a.len - b.len).slice(0, limit).map((x) => x.food);
 }
 
 /** Grams for `quantity unit` of a food, or null if the unit can't be resolved. */

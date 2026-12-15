@@ -10,7 +10,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { toast } from "@/components/ui/toast";
-import { LineEditor, fromEditable, toEditable, type EditableLine } from "@/components/meals/meal-sheets";
+import { LineEditor, completeLines, fromEditable, linesReady, toEditable, type EditableLine } from "@/components/meals/meal-sheets";
 import { MealIllustration } from "@/components/meals/meal-illustration";
 import { api, useApi } from "@/lib/client/api";
 import { portion, SLOT_LABEL, SOURCE_LABEL } from "@/lib/client/format";
@@ -101,12 +101,15 @@ function EditTemplateMeal({ meal, onClose, onSaved }: { meal: TMeal; onClose: ()
   const [lines, setLines] = useState<EditableLine[]>(meal.lines.map(toEditable));
   const [busy, setBusy] = useState(false);
   const parsed = lines.map((l, i) => fromEditable(l, meal.lines.find((x) => x.id === l.id) ?? meal.lines[i]));
-  const valid = name.trim() && parsed.every(Boolean);
-  const total = valid ? parsed.reduce((a, l) => ({ kcal: a.kcal + l!.kcal, p: a.p + l!.protein_g }), { kcal: 0, p: 0 }) : null;
+  // Lines without calories yet are estimated on save, so only names and amounts are required.
+  const valid = Boolean(name.trim()) && linesReady(lines);
+  const total = parsed.every(Boolean) ? parsed.reduce((a, l) => ({ kcal: a.kcal + l!.kcal, p: a.p + l!.protein_g }), { kcal: 0, p: 0 }) : null;
   async function save() {
     setBusy(true);
     try {
-      await api(`/api/templates/meals/${meal.id}`, { method: "PUT", body: { name: name.trim(), scheduled_time: time || null, instructions: instructions.trim() || null, lines: parsed.map((l) => { const { id: _id, ...rest } = l!; void _id; return rest; }) } });
+      const done = await completeLines(lines, setLines, meal.lines);
+      if (!done) return;
+      await api(`/api/templates/meals/${meal.id}`, { method: "PUT", body: { name: name.trim(), scheduled_time: time || null, instructions: instructions.trim() || null, lines: done.map((l) => { const { id: _id, ...rest } = l as typeof l & { id?: string }; void _id; return rest; }) } });
       toast("Plan updated.");
       onSaved();
       onClose();
